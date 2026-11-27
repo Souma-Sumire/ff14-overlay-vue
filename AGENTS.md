@@ -74,3 +74,20 @@ These commands map to their corresponding tools. For example, `vp dev --port 300
 - [ ] Run `vp install` after pulling remote changes and before getting started.
 - [ ] Run `vp check` and `vp test` to validate changes.
 <!--VITE PLUS END-->
+
+## 项目工程与悬浮窗约束
+
+### 校验范围
+
+- 本仓库无默认单元测试集，未主动新增测试文件时禁止执行 `vp test`。
+- 纯样式、文案或单文件局部调整仅对改动文件执行 `vp fmt <files>` 与 `vp lint <files>`；涉及 TypeScript 类型、接口或跨模块逻辑变动时执行 `vp check`。
+
+### ACT CEF 悬浮窗与拖拽规范
+
+- 暗色透明悬浮窗内正文使用 `>= 12px` 整数字号与无衬线字体栈 `"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif`，禁止对常规文本开启 `-webkit-font-smoothing: antialiased`。需要更小视觉角标时使用 `12px` 字体配合 `transform: scale(...)` 缩放，避免 `< 12px` 汉字在 ACT CEF 下退化为残缺点阵像素。
+- 使用 `vue-draggable-plus` 需启用 `force-fallback` 与 `fallback-on-body` 配合全局高 `z-index` 悬浮克隆样式，将 `fallback-tolerance` 控制在 2 到 4 像素内，并缓存稳定数组引用给 `:model-value` 与 `v-for`，防止模板重复生成新数组。
+
+### 配置与多语言选项
+
+- 页面级设置与语言选项统一纳入对应 Pinia store 配置项管理，通过 URL 解析并在读取持久化后从地址栏移除参数，不长期滞留 URL。
+- 界面语言选项固定显示各自语言的原生名称，不随当前界面语言翻译。
