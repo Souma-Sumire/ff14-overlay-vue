@@ -367,10 +367,8 @@ function updateRecapData(deathRow: RowVO) {
       amountPrefix = "-";
       amountClass = "is-damage";
     }
-    const amountStr =
-      r.amount > 0 || isHeal
-        ? amountPrefix + r.preCalculated.amountDisplay
-        : r.preCalculated.amountDisplay;
+    const rawAmountDisplay = r.amount.toLocaleString();
+    const amountStr = r.amount > 0 || isHeal ? amountPrefix + rawAmountDisplay : rawAmountDisplay;
 
     const effectiveHp = effectiveHps[idx] ?? r.currentHp;
     const rowMaxHp = r.maxHp > 0 ? r.maxHp : maxHp;

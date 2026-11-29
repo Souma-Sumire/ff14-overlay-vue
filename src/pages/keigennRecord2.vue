@@ -325,6 +325,7 @@ function ensureEncounterProcessed(encounter: Encounter) {
   processedEncounters.add(encounter);
   for (const row of encounter.table) {
     if (row.preCalculated) {
+      row.preCalculated.amountDisplay = row.amount.toLocaleString();
       for (let i = 0; i < row.preCalculated.keigenns.length; i++) {
         const k = row.preCalculated.keigenns[i]!;
         if (k.src.startsWith("blob:") && !isActiveBlobUrl(k.src)) {
