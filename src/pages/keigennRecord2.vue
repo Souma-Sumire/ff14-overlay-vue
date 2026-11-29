@@ -2698,6 +2698,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
               :confirm-button-text="$t('keigennRecord.settings.confirm')"
               :cancel-button-text="$t('keigennRecord.settings.cancel')"
               :width="184"
+              :hide-after="0"
               placement="top-start"
               popper-class="keigenn-settings-popconfirm"
               @confirm="resetOptions"
@@ -3614,6 +3615,12 @@ main {
   .el-popper__arrow::before {
     background: #23262d !important;
     border-color: rgba(255, 255, 255, 0.18) !important;
+  }
+
+  // 默认 0.2s 淡入淡出配合 hide-after 让弹层开合明显迟滞，压到接近瞬时
+  &.el-fade-in-linear-enter-active,
+  &.el-fade-in-linear-leave-active {
+    transition: opacity 0.06s linear;
   }
 
   // 上面的 border-color 会盖掉 Element Plus 按方向把箭头内侧两条边框置空的规则，需按方向补回

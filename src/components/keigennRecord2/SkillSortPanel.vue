@@ -281,6 +281,7 @@ function handleJobImgError(e: Event) {
         :confirm-button-text="t('keigennRecord.settings.confirm')"
         :cancel-button-text="t('keigennRecord.settings.cancel')"
         :width="184"
+        :hide-after="0"
         placement="top-start"
         popper-class="keigenn-settings-popconfirm"
         @confirm="resetSort"
