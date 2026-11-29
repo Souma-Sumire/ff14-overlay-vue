@@ -3616,6 +3616,27 @@ main {
     border-color: rgba(255, 255, 255, 0.18) !important;
   }
 
+  // 上面的 border-color 会盖掉 Element Plus 按方向把箭头内侧两条边框置空的规则，需按方向补回
+  &[data-popper-placement^="top"] .el-popper__arrow::before {
+    border-top-color: transparent !important;
+    border-left-color: transparent !important;
+  }
+
+  &[data-popper-placement^="bottom"] .el-popper__arrow::before {
+    border-bottom-color: transparent !important;
+    border-right-color: transparent !important;
+  }
+
+  &[data-popper-placement^="left"] .el-popper__arrow::before {
+    border-bottom-color: transparent !important;
+    border-left-color: transparent !important;
+  }
+
+  &[data-popper-placement^="right"] .el-popper__arrow::before {
+    border-top-color: transparent !important;
+    border-right-color: transparent !important;
+  }
+
   .el-popconfirm__main {
     color: #e6ebf2;
     font-size: 12px;
