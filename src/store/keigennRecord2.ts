@@ -74,6 +74,21 @@ function createDefaultUserOptions(): KeigennUserOptions {
   };
 }
 
+export function resetUserOptionsByKeys(
+  target: KeigennUserOptions,
+  keys: (keyof KeigennUserOptions)[],
+): void {
+  for (const key of keys) {
+    if (key === "jobOrder") {
+      target.jobOrder = [];
+    } else if (key === "jobSkillOrder") {
+      target.jobSkillOrder = {};
+    } else {
+      (target as unknown as Record<string, unknown>)[key] = DEFAULT_USER_OPTIONS[key];
+    }
+  }
+}
+
 const USER_OPTION_KEYS = Object.keys(DEFAULT_USER_OPTIONS) as (keyof KeigennUserOptions)[];
 
 function parseJsonIfString(v: unknown): unknown {

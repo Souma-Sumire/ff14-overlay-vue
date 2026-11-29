@@ -47,7 +47,7 @@ import { getActionChinese } from "@/resources/logic/actionChinese";
 import { completeIcon, stackUrl } from "@/resources/logic/status";
 import { ZoneInfo } from "@/resources/zoneInfo";
 
-import { useKeigennRecord2Store } from "@/store/keigennRecord2";
+import { resetUserOptionsByKeys, useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { compareSame } from "@/utils/compareSaveAction";
 import {
   getAmountDetailPreview,
@@ -2362,6 +2362,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   min="0.6"
                   max="2"
                   step="0.05"
+                  @dblclick="resetUserOptionsByKeys(userOptions, ['scale'])"
                 />
                 <span class="setting-val">{{ Number(userOptions.scale).toFixed(2) }}</span>
               </span>
@@ -2385,6 +2386,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   @pointerdown="handleSliderPointerDown('amount', $event)"
                   @input="handleSliderInput('amount', $event)"
                   @blur="handleSliderBlur"
+                  @dblclick="resetUserOptionsByKeys(userOptions, ['amountPopoverScale'])"
                 />
                 <span class="setting-val">{{
                   Number(userOptions.amountPopoverScale).toFixed(2)
@@ -2410,6 +2412,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   @pointerdown="handleSliderPointerDown('death-recap', $event)"
                   @input="handleSliderInput('death-recap', $event)"
                   @blur="handleSliderBlur"
+                  @dblclick="resetUserOptionsByKeys(userOptions, ['deathRecapPopoverScale'])"
                 />
                 <span class="setting-val">{{
                   Number(userOptions.deathRecapPopoverScale).toFixed(2)
@@ -2428,6 +2431,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   min="0.1"
                   max="1"
                   step="0.05"
+                  @dblclick="resetUserOptionsByKeys(userOptions, ['opacity'])"
                 />
                 <span class="setting-val">{{ Number(userOptions.opacity).toFixed(2) }}</span>
               </span>
@@ -2599,6 +2603,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   @pointerdown="handleSliderPointerDown('skill', $event)"
                   @input="handleSliderInput('skill', $event)"
                   @blur="handleSliderBlur"
+                  @dblclick="resetUserOptionsByKeys(userOptions, [activeIconSizeMeta.key])"
                 />
                 <span class="setting-val">{{ userOptions[activeIconSizeMeta.key] }}px</span>
               </span>
@@ -2653,6 +2658,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   @pointerdown="handleSliderPointerDown('skill', $event)"
                   @input="handleSliderInput('skill', $event)"
                   @blur="handleSliderBlur"
+                  @dblclick="resetUserOptionsByKeys(userOptions, [activeLinearColLimitMeta.key])"
                 />
                 <span class="setting-val">{{ userOptions[activeLinearColLimitMeta.key] }}</span>
               </span>
@@ -2676,6 +2682,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   @pointerdown="handleSliderPointerDown('skill', $event)"
                   @input="handleSliderInput('skill', $event)"
                   @blur="handleSliderBlur"
+                  @dblclick="resetUserOptionsByKeys(userOptions, ['skillPopoverScale'])"
                 />
                 <span class="setting-val">{{
                   Number(userOptions.skillPopoverScale).toFixed(2)

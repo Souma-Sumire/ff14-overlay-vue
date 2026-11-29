@@ -3,7 +3,11 @@ import type { KeigennUserOptions } from "@/store/keigennRecord2";
 import { RefreshLeft } from "@element-plus/icons-vue";
 import { ElIcon } from "element-plus";
 import { computed } from "vue";
-import { DEFAULT_USER_OPTIONS, useKeigennRecord2Store } from "@/store/keigennRecord2";
+import {
+  DEFAULT_USER_OPTIONS,
+  resetUserOptionsByKeys,
+  useKeigennRecord2Store,
+} from "@/store/keigennRecord2";
 
 const props = defineProps<{
   label: string;
@@ -23,15 +27,7 @@ const isModified = computed(() =>
 );
 
 function handleReset() {
-  for (const key of props.resetKeys) {
-    if (key === "jobOrder") {
-      userOptions.jobOrder = [];
-    } else if (key === "jobSkillOrder") {
-      userOptions.jobSkillOrder = {};
-    } else {
-      (userOptions as unknown as Record<string, unknown>)[key] = DEFAULT_USER_OPTIONS[key];
-    }
-  }
+  resetUserOptionsByKeys(userOptions, props.resetKeys);
 }
 </script>
 
