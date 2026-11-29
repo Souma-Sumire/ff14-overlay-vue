@@ -34,6 +34,8 @@ export interface RowVO {
   amount: number;
   keigenns: Status[];
   currentHp: number;
+  settledHp?: number;
+  syncedHp?: number;
   maxHp: number;
   effect: DamageEffect | "death";
   type: DamageType | "death";
@@ -93,6 +95,42 @@ export interface AmountDetailData {
   type: string;
   damageTypeClass: string;
   originalDamageDisplay: string;
+}
+
+export interface DeathRecapSummary {
+  time: string;
+  target: string;
+  maxHpText: string;
+  overkillText: string;
+}
+
+export interface DeathRecapStatusHint {
+  src: string;
+  name: string;
+  source: string;
+  duration: string;
+}
+
+export interface DeathRecapRow {
+  key: string;
+  timeStr: string;
+  hpStr: string;
+  hpPercent: number;
+  shieldBar: number;
+  amountStr: string;
+  amountClass: string;
+  actionCN: string;
+  isKillBlow: boolean;
+  iconSrc: string;
+  keigenns: {
+    src: string;
+    usefulClass: string;
+    title: string;
+    duration: string;
+    isPov: boolean;
+    effect: string;
+  }[];
+  rawKeigenns?: Status[];
 }
 
 export interface Status {

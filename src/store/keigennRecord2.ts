@@ -25,6 +25,7 @@ export interface KeigennUserOptions {
   skillColsFlat: number;
   skillPopoverScale: number;
   amountPopoverScale: number;
+  deathRecapPopoverScale: number;
   jobOrder: number[];
   jobSkillOrder: Record<number, number[]>;
   actionCN: boolean;
@@ -34,7 +35,7 @@ export interface KeigennUserOptions {
   lang: Lang;
 }
 
-const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
+export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   scale: 1, // 缩放倍率
   opacity: 0.9, // 透明度
   targetType: "icon", // 显示目标图标
@@ -55,6 +56,7 @@ const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   skillColsFlat: 7, // 平铺布局每行最大技能数
   skillPopoverScale: 1, // 冷却弹窗独立缩放倍率
   amountPopoverScale: 1, // 伤害详情弹窗独立缩放倍率
+  deathRecapPopoverScale: 1, // 死亡回放弹窗独立缩放倍率
   jobOrder: [], // 自定义职业排序（空数组表示使用默认顺序）
   jobSkillOrder: {}, // 自定义各职业冷却技能排序
   actionCN: true, // action显示中文化

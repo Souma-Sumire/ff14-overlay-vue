@@ -384,6 +384,8 @@
     "deathByTerrain": "因 {source} 倒下了！",
     "deathBySource": "被 {source} 做掉了！",
     "overkillDiff": "差 {amount}",
+    "recapMaxHp": "最大HP {hp}",
+    "recapNoRecords": "死前 20s 內無承傷或治療記錄",
     "tenThousandUnit": "萬",
     "scope": {
       "party": "團",
@@ -437,6 +439,7 @@
       "skillColsFlat": "平鋪每列上限",
       "skillPopoverScale": "冷卻彈窗縮放",
       "amountPopoverScale": "傷害詳情縮放",
+      "deathRecapPopoverScale": "死亡回放縮放",
       "skillSort": "冷卻技能排序",
       "configure": "調整排序",
       "back": "返回",

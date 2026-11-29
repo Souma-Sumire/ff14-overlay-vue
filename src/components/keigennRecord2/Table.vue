@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MessageHandler } from "element-plus";
-import type { RowVO } from "@/types/keigennRecord2";
+import type { DeathRecapRow, DeathRecapSummary, RowVO } from "@/types/keigennRecord2";
 import { onClickOutside, useElementSize } from "@vueuse/core";
 import { ElEmpty, ElMessage } from "element-plus";
 import {
@@ -21,6 +21,7 @@ import { getCachedJobIconUrl } from "@/utils/keigennRecord2";
 import Util from "@/utils/util";
 import { EMPTY_IMAGE } from "@/utils/xivapi";
 import AmountDetailView from "./AmountDetailView.vue";
+import DeathRecapView from "./DeathRecapView.vue";
 import FilterHeader from "./FilterHeader.vue";
 import SkillCooldownView from "./SkillCooldownView.vue";
 
@@ -142,26 +143,13 @@ function closePopover() {
   hoveredRecapStatus.value = null;
 }
 
-interface RecapRow {
-  key: string;
-  timeStr: string;
-  hpPercent: number;
-  amountStr: string;
-  amountClass: string;
-  actionCN: string;
-  isDeath: boolean;
-  isKillBlow: boolean;
-  iconSrc: string;
-  keigenns: {
-    src: string;
-    usefulClass: string;
-    title: string;
-    duration: string;
-    isPov: boolean;
-    effect: string;
-  }[];
-}
-
+const recapRows = shallowRef<DeathRecapRow[]>([]);
+const recapSummary = ref<DeathRecapSummary>({
+  time: "",
+  target: "",
+  maxHpText: "",
+  overkillText: "",
+});
 const ALL_STR = t("keigennRecord.cancelFilter");
 const deathByTerrainText = computed(() =>
   t("keigennRecord.deathByTerrain", {
@@ -281,12 +269,6 @@ watch(
   { immediate: true },
 );
 
-const recapRows = shallowRef<RecapRow[]>([]);
-const recapSummary = ref<{ target: string; overkillText: string }>({
-  target: "",
-  overkillText: "",
-});
-
 function updateRecapData(deathRow: RowVO) {
   const targetId = deathRow.targetId;
   const deathTime = deathRow.timestamp;
@@ -300,7 +282,7 @@ function updateRecapData(deathRow: RowVO) {
     const r = props.rows[i];
     if (!r) continue;
     if (r.timestamp <= deathTime && r.timestamp >= startTime) {
-      if (r.targetId === targetId) result.push(r);
+      if (r.targetId === targetId && r.type !== "death") result.push(r);
     } else if (r.timestamp < startTime && store.userOptions.order === "push") {
       break;
     }
@@ -310,7 +292,7 @@ function updateRecapData(deathRow: RowVO) {
     const r = props.rows[i];
     if (!r) continue;
     if (r.timestamp <= deathTime && r.timestamp >= startTime) {
-      if (r.targetId === targetId) result.push(r);
+      if (r.targetId === targetId && r.type !== "death") result.push(r);
     } else if (r.timestamp < startTime && store.userOptions.order === "unshift") {
       break;
     }
@@ -318,31 +300,63 @@ function updateRecapData(deathRow: RowVO) {
 
   const finalResult = Array.from(new Set(result)).sort((a, b) => b.timestamp - a.timestamp);
 
-  let overkillText = "";
-  const killerRow = finalResult.find(
-    (r) => r.type !== "death" && r.effect !== "heal" && r.amount > r.currentHp,
-  );
-  if (killerRow) {
-    const overkill = killerRow.amount - killerRow.currentHp;
-    const isTenThousand = t("keigennRecord.tenThousandUnit") !== "k";
-    const overkillDisplay = isTenThousand
-      ? overkill > 9_999
-        ? `${(overkill / 10_000).toFixed(1)}${t("keigennRecord.tenThousandUnit")}`
-        : overkill.toLocaleString()
-      : overkill > 999
-        ? `${(overkill / 1_000).toFixed(1)}k`
-        : overkill.toLocaleString();
-    overkillText = t("keigennRecord.overkillDiff", { amount: overkillDisplay });
+  const maxHp = finalResult.find((r) => r.maxHp > 0)?.maxHp ?? deathRow.maxHp ?? 0;
+
+  // 优先使用 37(settledHp) / 38-39(syncedHp) 真实同步血量，均未刷新时再结合前一条伤治与护盾推演
+  const effectiveHps = Array.from<number>({ length: finalResult.length }).fill(0);
+  let prevRawHp: number | null = null;
+  let prevEffectiveHp = 0;
+  let prevRow: RowVO | null = null;
+  for (let i = finalResult.length - 1; i >= 0; i--) {
+    const r = finalResult[i]!;
+    const rowMaxHp = r.maxHp > 0 ? r.maxHp : maxHp;
+    let effectiveHp = r.currentHp;
+    if (prevRow && prevRawHp !== null && r.currentHp === prevRawHp) {
+      if (prevRow.settledHp !== undefined) {
+        effectiveHp = prevRow.settledHp;
+      } else if (r.syncedHp !== undefined && r.syncedHp !== prevRawHp) {
+        effectiveHp = r.syncedHp;
+      } else if (prevRow.effect === "heal" && prevRow.amount > 0) {
+        effectiveHp =
+          rowMaxHp > 0
+            ? Math.min(rowMaxHp, prevEffectiveHp + prevRow.amount)
+            : prevEffectiveHp + prevRow.amount;
+      } else if (prevRow.effect !== "heal" && prevRow.amount > 0) {
+        const shieldAmt = Math.round((rowMaxHp * (Number(prevRow.shield) || 0)) / 100);
+        effectiveHp = Math.max(0, prevEffectiveHp - Math.max(0, prevRow.amount - shieldAmt));
+      } else {
+        effectiveHp = prevEffectiveHp;
+      }
+    }
+    effectiveHps[i] = effectiveHp;
+    prevRawHp = r.currentHp;
+    prevEffectiveHp = effectiveHp;
+    prevRow = r;
   }
+
+  let overkillText = "";
+  const killerIndex = finalResult.findIndex(
+    (r, idx) => r.effect !== "heal" && r.amount > (effectiveHps[idx] ?? 0),
+  );
+  const killerRow = killerIndex >= 0 ? finalResult[killerIndex] : undefined;
+  if (killerRow) {
+    const killerHp = effectiveHps[killerIndex] ?? killerRow.currentHp;
+    const overkill = killerRow.amount - killerHp;
+    overkillText = t("keigennRecord.overkillDiff", { amount: overkill.toLocaleString() });
+  } else if (deathRow.source) {
+    overkillText = deathRow.source === "地形杀" ? t("keigennRecord.deathTerrain") : deathRow.source;
+  }
+
   recapSummary.value = {
+    time: deathRow.time,
     target: store.userOptions.anonymous ? deathRow.job : deathRow.target,
+    maxHpText: maxHp > 0 ? t("keigennRecord.recapMaxHp", { hp: maxHp.toLocaleString() }) : "",
     overkillText,
   };
 
-  recapRows.value = finalResult.map((r) => {
+  recapRows.value = finalResult.map((r, idx) => {
     const isHeal = r.effect === "heal";
-    const isDeath = r.type === "death";
-    const isDamage = !isHeal && r.amount > 0 && !isDeath;
+    const isDamage = !isHeal && r.amount > 0;
 
     let amountPrefix = "";
     let amountClass = "";
@@ -358,14 +372,25 @@ function updateRecapData(deathRow: RowVO) {
         ? amountPrefix + r.preCalculated.amountDisplay
         : r.preCalculated.amountDisplay;
 
+    const effectiveHp = effectiveHps[idx] ?? r.currentHp;
+    const rowMaxHp = r.maxHp > 0 ? r.maxHp : maxHp;
+    const hpPercent =
+      rowMaxHp > 0
+        ? Math.max(0, Math.min(100, Math.round((effectiveHp / rowMaxHp) * 100)))
+        : Math.max(0, Math.min(100, r.preCalculated.hpPercent));
+    const shieldPercent = effectiveHp <= 0 ? 0 : Math.max(0, Math.min(100, Number(r.shield) || 0));
+    const shieldBar = Math.min(100 - hpPercent, shieldPercent);
+    const hpStr = effectiveHp.toLocaleString();
+
     return {
       key: r.key,
       timeStr: `${((r.timestamp - deathTime) / 1000).toFixed(1).replace("-0.0", "0.0")}s`,
-      hpPercent: isDeath ? 0 : Math.max(0, Math.min(100, r.preCalculated.hpPercent)),
+      hpStr,
+      hpPercent,
+      shieldBar,
       amountStr,
       amountClass,
       actionCN: r.actionCN,
-      isDeath,
       isKillBlow: killerRow?.key === r.key,
       iconSrc: "",
       keigenns: r.preCalculated.keigenns,
@@ -915,6 +940,11 @@ const popoverScaleStyle = computed(() => {
       Number.isFinite(userOptions.amountPopoverScale) && userOptions.amountPopoverScale > 0
         ? userOptions.amountPopoverScale
         : 1;
+  } else if (tooltipMode.value === "death-recap") {
+    extraScale =
+      Number.isFinite(userOptions.deathRecapPopoverScale) && userOptions.deathRecapPopoverScale > 0
+        ? userOptions.deathRecapPopoverScale
+        : 1;
   }
   const iconSizeMap = {
     matrix: userOptions.skillIconSizeMatrix,
@@ -1279,98 +1309,16 @@ defineExpose({
             </template>
 
             <template v-else-if="hoveredRow && tooltipMode === 'death-recap'">
-              <div class="death-recap-popover">
-                <div class="recap-summary-bar">
-                  <span class="recap-target">{{ recapSummary.target }}</span>
-                  <span class="recap-window">20s</span>
-                  <span v-if="recapSummary.overkillText" class="recap-overkill-tag">{{
-                    recapSummary.overkillText
-                  }}</span>
-                  <button
-                    v-if="isPopoverPinned"
-                    type="button"
-                    class="recap-close-btn"
-                    @click="closePopover"
-                  >
-                    ×
-                  </button>
-                </div>
-                <div v-if="hoveredRecapStatus" class="recap-status-hint">
-                  <img
-                    v-if="hoveredRecapStatus.src"
-                    :src="hoveredRecapStatus.src"
-                    class="recap-status-hint-icon"
-                    @error="handleImgError"
-                  />
-                  <span class="recap-status-hint-name">{{ hoveredRecapStatus.name }}</span>
-                  <span
-                    v-if="hoveredRecapStatus.source || hoveredRecapStatus.duration"
-                    class="recap-status-hint-sub"
-                  >
-                    {{ hoveredRecapStatus.source
-                    }}{{ hoveredRecapStatus.source && hoveredRecapStatus.duration ? " · " : ""
-                    }}{{ hoveredRecapStatus.duration ? `${hoveredRecapStatus.duration}s` : "" }}
-                  </span>
-                </div>
-                <div class="recap-table">
-                  <div class="recap-header">
-                    <span>{{ t("keigennRecord.time") }}</span>
-                    <span class="align-right">HP</span>
-                    <span class="align-right">{{ t("keigennRecord.amount") }}</span>
-                    <span>{{ t("keigennRecord.action") }}</span>
-                    <span>{{ t("keigennRecord.keigenns") }}</span>
-                  </div>
-                  <div
-                    v-for="row in recapRows"
-                    :key="row.key"
-                    class="recap-row"
-                    :class="{ 'is-death': row.isDeath, 'is-kill-blow': row.isKillBlow }"
-                  >
-                    <span class="time">{{ row.timeStr }}</span>
-                    <span class="hp-cell align-right">{{
-                      row.isDeath ? "0%" : `${row.hpPercent}%`
-                    }}</span>
-                    <span class="amount-cell align-right" :class="row.amountClass">
-                      {{ row.amountStr }}
-                    </span>
-                    <div class="ability-cell">
-                      <div class="ability-content">
-                        <img
-                          v-if="row.iconSrc"
-                          :src="row.iconSrc"
-                          class="ability-icon"
-                          @error="handleImgError"
-                        />
-                        <span class="ability-name">{{ row.actionCN }}</span>
-                      </div>
-                    </div>
-                    <div class="status-cell">
-                      <div class="status-content">
-                        <div
-                          v-for="(k, idx) in row.keigenns"
-                          :key="idx"
-                          class="status-wrapper"
-                          @mouseenter="setRecapStatusHover(k, (row as any).rawKeigenns?.[idx])"
-                          @mouseleave="hoveredRecapStatus = null"
-                        >
-                          <div
-                            class="status"
-                            :data-duration="k.duration"
-                            :class="{ 'is-pov': k.isPov }"
-                          >
-                            <img
-                              :src="k.src"
-                              class="status-icon"
-                              :class="k.usefulClass"
-                              @error="handleImgError"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <DeathRecapView
+                :summary="recapSummary"
+                :rows="recapRows"
+                :pinned="isPopoverPinned"
+                :hovered-status="hoveredRecapStatus"
+                @close="closePopover"
+                @hover-status="setRecapStatusHover"
+                @leave-status="hoveredRecapStatus = null"
+                @img-error="handleImgError"
+              />
             </template>
           </div>
         </div>
@@ -2077,280 +2025,6 @@ defineExpose({
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-  }
-}
-
-.death-recap-popover {
-  display: flex;
-  flex-direction: column;
-  max-width: calc(100vw - 24px);
-
-  .recap-summary-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 4px 4px;
-    margin-bottom: 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-    font-size: 11px;
-
-    .recap-target {
-      font-weight: 600;
-      color: #88c6ff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 140px;
-    }
-
-    .recap-window {
-      color: #8f98a6;
-      font-size: 10px;
-    }
-
-    .recap-overkill-tag {
-      margin-left: auto;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #ff7878;
-      white-space: nowrap;
-    }
-
-    .recap-close-btn {
-      margin-left: 4px;
-      padding: 0 4px;
-      height: 16px;
-      line-height: 14px;
-      font-size: 12px;
-      color: #9ba4b2;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 2px;
-      cursor: pointer;
-
-      &:hover {
-        color: #fff;
-        background: rgba(255, 255, 255, 0.14);
-      }
-    }
-  }
-
-  .recap-status-hint {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 5px;
-    margin-bottom: 3px;
-    background: rgba(255, 255, 255, 0.05);
-    border-left: 2px solid #60a5fa;
-    font-size: 11px;
-
-    .recap-status-hint-icon {
-      width: 12px;
-      height: 16px;
-      object-fit: cover;
-      flex-shrink: 0;
-    }
-
-    .recap-status-hint-name {
-      color: #e6ebf2;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .recap-status-hint-sub {
-      color: #9ba4b2;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
-
-  .recap-table {
-    display: table;
-    width: auto;
-    border-collapse: collapse;
-  }
-
-  .recap-header,
-  .recap-row {
-    display: table-row;
-  }
-
-  .recap-header > span {
-    display: table-cell;
-    padding: 2px 5px;
-    font-weight: 600;
-    font-size: 11px;
-    color: #9ba4b2;
-    text-align: left;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    white-space: nowrap;
-
-    &.align-right,
-    &:nth-child(1),
-    &:nth-child(2),
-    &:nth-child(3) {
-      text-align: right;
-    }
-  }
-
-  .recap-row {
-    font-size: 11.5px;
-    line-height: normal;
-    background-color: transparent;
-
-    & > * {
-      display: table-cell;
-      padding: 2px 5px;
-      vertical-align: middle;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      white-space: nowrap;
-    }
-
-    &.is-kill-blow {
-      background: rgba(255, 82, 82, 0.12);
-    }
-
-    &.is-death {
-      background: rgba(168, 26, 26, 0.24);
-    }
-
-    &.is-death > *:first-child {
-      position: relative;
-    }
-
-    &.is-death > *:first-child::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 2px;
-      background-color: #ff5252;
-    }
-
-    .align-right {
-      text-align: right;
-    }
-
-    .time {
-      color: #8f98a6;
-      font-variant-numeric: tabular-nums;
-      font-size: 11px;
-      text-align: right;
-    }
-
-    .hp-cell {
-      color: #a6b0bf;
-      font-variant-numeric: tabular-nums;
-      font-size: 11px;
-    }
-
-    .amount-cell {
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      font-size: 11px;
-      text-align: right;
-
-      &.is-heal {
-        color: #4caf50;
-      }
-
-      &.is-damage {
-        color: #ff6b6b;
-      }
-    }
-
-    .ability-cell {
-      .ability-content {
-        display: flex;
-        align-items: center;
-
-        .ability-icon {
-          width: 14px;
-          height: 14px;
-          object-fit: cover;
-          margin-right: 4px;
-          flex-shrink: 0;
-        }
-
-        .ability-name {
-          white-space: nowrap;
-          color: #7cc4ff;
-          font-weight: 500;
-          font-size: 11px;
-          max-width: 9em;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-      }
-    }
-
-    .status-cell {
-      padding: 0 3px;
-
-      .status-content {
-        display: flex;
-        column-gap: 0px;
-        row-gap: 0px;
-        flex-wrap: nowrap;
-        align-items: center;
-      }
-
-      .status-wrapper {
-        display: flex;
-        padding: 0;
-      }
-
-      .status {
-        height: 17px;
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: visible;
-
-        &::after {
-          content: attr(data-duration);
-          position: absolute;
-          bottom: -4px;
-          left: 50%;
-          transform: translateX(-50%) scale(0.7);
-          transform-origin: center bottom;
-          font-family:
-            system-ui,
-            -apple-system,
-            sans-serif;
-          font-size: 10px;
-          font-weight: 700;
-          font-variant-numeric: tabular-nums;
-          line-height: 1;
-          color: #fff;
-          white-space: nowrap;
-          text-align: center;
-          text-shadow:
-            -1px -1px 0 #000,
-            1px -1px 0 #000,
-            -1px 1px 0 #000,
-            1px 1px 0 #000;
-          z-index: 10;
-          pointer-events: none;
-          padding: 0;
-        }
-
-        &.is-pov::after {
-          color: #69f0ae;
-        }
-      }
-
-      .status-icon {
-        display: block;
-        width: 13px;
-        height: 17px;
-        object-fit: cover;
-      }
     }
   }
 }

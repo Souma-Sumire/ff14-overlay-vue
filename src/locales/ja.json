@@ -384,6 +384,8 @@
     "deathByTerrain": "は{source}で倒れた！",
     "deathBySource": "は{source}に倒された！",
     "overkillDiff": "超過 {amount}",
+    "recapMaxHp": "最大HP {hp}",
+    "recapNoRecords": "直前20秒間の記録なし",
     "tenThousandUnit": "万",
     "scope": {
       "party": "全体",
@@ -437,6 +439,7 @@
       "skillColsFlat": "一覧の列上限",
       "skillPopoverScale": "CDポップアップ倍率",
       "amountPopoverScale": "被ダメ詳細倍率",
+      "deathRecapPopoverScale": "デスログ倍率",
       "skillSort": "CDスキル順",
       "configure": "並び替え",
       "back": "戻る",

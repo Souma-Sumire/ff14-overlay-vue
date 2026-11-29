@@ -384,6 +384,8 @@
     "deathByTerrain": "fell to {source}!",
     "deathBySource": "defeated by {source}!",
     "overkillDiff": "Overkill {amount}",
+    "recapMaxHp": "Max {hp}",
+    "recapNoRecords": "No records in the last 20s",
     "tenThousandUnit": "k",
     "scope": {
       "party": "Party",
@@ -437,6 +439,7 @@
       "skillColsFlat": "Flat Col Max",
       "skillPopoverScale": "Cooldown Popup Scale",
       "amountPopoverScale": "Damage Popup Scale",
+      "deathRecapPopoverScale": "Death Recap Scale",
       "skillSort": "Cooldown Skill Order",
       "configure": "Reorder",
       "back": "Back",

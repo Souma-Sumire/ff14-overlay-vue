@@ -17,6 +17,8 @@ import type { Player } from "@/types/partyPlayer";
 import { Setting, UploadFilled, ZoomIn, ZoomOut } from "@element-plus/icons-vue";
 import { useDark } from "@vueuse/core";
 import AmountDetailView from "@/components/keigennRecord2/AmountDetailView.vue";
+import DeathRecapView from "@/components/keigennRecord2/DeathRecapView.vue";
+import SettingLabel from "@/components/keigennRecord2/SettingLabel.vue";
 import SkillCooldownView from "@/components/keigennRecord2/SkillCooldownView.vue";
 import SkillSortPanel from "@/components/keigennRecord2/SkillSortPanel.vue";
 // TODO: 死亡回放：治疗栏目的状态追踪治疗有关的buff
@@ -49,6 +51,7 @@ import { useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { compareSame } from "@/utils/compareSaveAction";
 import {
   getAmountDetailPreview,
+  getDeathRecapPreview,
   getSkillLayoutPreviewSkills,
   getSkillLayoutPreviewTargetId,
 } from "@/utils/keigennPreview";
@@ -354,6 +357,8 @@ const STORAGE_KEY = "keigenn-record-2";
 
 // 运行时缓存数据（不需要持久化，每次战斗会清空）
 let shieldData: Record<string, string> = {};
+let latestHpData: Record<string, { hp: number; timestamp: number }> = {};
+const pendingSequenceRows = new Map<string, RowVO>();
 let statusData: {
   friendly: { [id: string]: { [effectId: string]: Status } };
   enemy: { [name: string]: { [effectId: string]: Status } };
@@ -398,6 +403,8 @@ function beforeHandle() {
   data.value.push(createEmptyEncounter());
   // 清理各种数据
   shieldData = {};
+  latestHpData = {};
+  pendingSequenceRows.clear();
   statusData = {
     friendly: {},
     enemy: {},
@@ -448,8 +455,7 @@ function getReductionColor(reduction: number) {
 
 function prepareRowVO(row: Omit<RowVO, "preCalculated">): RowVO {
   const reductionColor = getReductionColor(row.reduction);
-  const amountDisplay =
-    row.amount > 999_999 ? `${(row.amount / 10_000).toFixed(0)}万` : row.amount.toLocaleString();
+  const amountDisplay = row.amount.toLocaleString();
   const jobIconSrc = getJobIconUrl(row.jobIcon, userOptions.iconType);
 
   const { amount, maxHp, currentHp, shield, type, reduction } = row;
@@ -708,36 +714,46 @@ function handleLine(line: string) {
             reduction = 1 - reductionMultiplier * flagMultiplier;
           }
 
-          addRow(
-            prepareRowVO({
-              key: (rowCounter++).toString(),
-              time: formattedTime,
-              timestamp,
-              id,
-              action,
-              actionCN,
-              source,
-              target,
-              targetId,
-              targetIndex,
-              targetCount,
-              job,
-              jobIcon,
-              jobEnum,
-              hasDuplicate,
-              amount,
-              keigenns,
-              currentHp,
-              maxHp,
-              effect,
-              type,
-              shield,
-              povId,
-              reduction,
-              isPvP,
-              keySkills: getKeySkillSnapshot(timestamp, targetId),
-            }),
-          );
+          const sequence = splitLine[logDefinitions.Ability.fields.sequence];
+          const syncedHp = latestHpData[targetId]?.hp;
+          const abilityRow = prepareRowVO({
+            key: (rowCounter++).toString(),
+            time: formattedTime,
+            timestamp,
+            id,
+            action,
+            actionCN,
+            source,
+            target,
+            targetId,
+            targetIndex,
+            targetCount,
+            job,
+            jobIcon,
+            jobEnum,
+            hasDuplicate,
+            amount,
+            keigenns,
+            currentHp,
+            syncedHp,
+            maxHp,
+            effect,
+            type,
+            shield,
+            povId,
+            reduction,
+            isPvP,
+            keySkills: getKeySkillSnapshot(timestamp, targetId),
+          });
+          if (sequence && targetId.startsWith("1")) {
+            const seqKey = `${targetId}:${sequence}`;
+            pendingSequenceRows.set(seqKey, abilityRow);
+            if (pendingSequenceRows.size > 256) {
+              const oldestKey = pendingSequenceRows.keys().next().value;
+              if (oldestKey) pendingSequenceRows.delete(oldestKey);
+            }
+          }
+          addRow(abilityRow);
           data.value[0]!.duration = formatTime(
             new Date(splitLine[logDefinitions.Ability.fields.timestamp]!).getTime() -
               combatTimeStamp,
@@ -805,11 +821,60 @@ function handleLine(line: string) {
       }
       break;
 
-    case "38": // StatusEffect (Shields)
+    case "37": // EffectResult
+      {
+        const targetId = splitLine[logDefinitions.NetworkEffectResult.fields.id];
+        if (!targetId?.startsWith("1")) break;
+        const hp = Number(splitLine[logDefinitions.NetworkEffectResult.fields.currentHp]);
+        const shield = splitLine[logDefinitions.NetworkEffectResult.fields.currentShield];
+        const timestamp = new Date(
+          splitLine[logDefinitions.NetworkEffectResult.fields.timestamp]!,
+        ).getTime();
+        if (shield !== undefined && shield !== "") {
+          shieldData[targetId] = shield;
+        }
+        if (Number.isFinite(hp) && hp >= 0) {
+          latestHpData[targetId] = { hp, timestamp };
+          const sequenceId = splitLine[logDefinitions.NetworkEffectResult.fields.sequenceId];
+          if (sequenceId) {
+            const seqKey = `${targetId}:${sequenceId}`;
+            const matchedRow = pendingSequenceRows.get(seqKey);
+            if (matchedRow) {
+              matchedRow.settledHp = hp;
+              pendingSequenceRows.delete(seqKey);
+            }
+          }
+        }
+      }
+      break;
+
+    case "38": // StatusEffect (Shields & HP)
       {
         const shieldTargetId = splitLine[logDefinitions.StatusEffect.fields.targetId];
         if (shieldTargetId?.startsWith("1")) {
           shieldData[shieldTargetId] = splitLine[logDefinitions.StatusEffect.fields.currentShield]!;
+          const hp = Number(splitLine[logDefinitions.StatusEffect.fields.hp]);
+          if (combatTimeStamp !== 0 && Number.isFinite(hp) && hp >= 0) {
+            const timestamp = new Date(
+              splitLine[logDefinitions.StatusEffect.fields.timestamp]!,
+            ).getTime();
+            latestHpData[shieldTargetId] = { hp, timestamp };
+          }
+        }
+      }
+      break;
+
+    case "39": // NetworkUpdateHP
+      {
+        if (combatTimeStamp === 0) break;
+        const targetId = splitLine[logDefinitions.NetworkUpdateHP.fields.id];
+        if (!targetId?.startsWith("1")) break;
+        const hp = Number(splitLine[logDefinitions.NetworkUpdateHP.fields.currentHp]);
+        if (Number.isFinite(hp) && hp >= 0) {
+          const timestamp = new Date(
+            splitLine[logDefinitions.NetworkUpdateHP.fields.timestamp]!,
+          ).getTime();
+          latestHpData[targetId] = { hp, timestamp };
         }
       }
       break;
@@ -980,6 +1045,7 @@ function handleLine(line: string) {
             amount,
             keigenns: [],
             currentHp,
+            syncedHp: latestHpData[targetId]?.hp,
             maxHp,
             effect: isHoT ? "heal" : "damage done",
             type: isHoT ? "heal" : "dot",
@@ -998,6 +1064,8 @@ function handleLine(line: string) {
         resourceManager.reset();
         cooldownTracker = {};
         shieldData = {};
+        latestHpData = {};
+        pendingSequenceRows.clear();
         statusData.friendly = {};
         statusData.enemy = {};
       }
@@ -1126,6 +1194,8 @@ function stopCombat(timeStamp: number) {
   statusData.friendly = {};
   statusData.enemy = {};
   shieldData = {};
+  latestHpData = {};
+  pendingSequenceRows.clear();
   invalidateJobCache();
   triggerRef(data);
   scheduleStopCombatPersistence(data.value[0]!);
@@ -1656,7 +1726,7 @@ const LANG_OPTIONS: { value: Lang; label: string }[] = [
 ];
 
 type SkillLayoutOption = "matrix" | "group" | "flat";
-type SliderPreviewKind = "scale" | "skill" | "amount";
+type SliderPreviewKind = "skill" | "amount" | "death-recap";
 type SettingsPreviewState =
   | { kind: "layout"; layout: SkillLayoutOption }
   | { kind: "slider"; target: SliderPreviewKind }
@@ -1761,6 +1831,13 @@ const previewSkills = computed(() =>
 );
 const previewTargetId = getSkillLayoutPreviewTargetId();
 const previewAmountDetail = computed(() => getAmountDetailPreview(userOptions.anonymous));
+const previewDeathRecap = computed(() =>
+  getDeathRecapPreview(
+    userOptions.anonymous,
+    t("keigennRecord.recapMaxHp", { hp: "200,949" }),
+    t("keigennRecord.overkillDiff", { amount: "139,560" }),
+  ),
+);
 
 const settingsPreviewScaleStyle = computed(() => {
   const preview = settingsPreview.value;
@@ -1789,7 +1866,11 @@ const settingsPreviewScaleStyle = computed(() => {
     Number.isFinite(userOptions.amountPopoverScale) &&
     userOptions.amountPopoverScale > 0
       ? userOptions.amountPopoverScale
-      : 1;
+      : preview.target === "death-recap" &&
+          Number.isFinite(userOptions.deathRecapPopoverScale) &&
+          userOptions.deathRecapPopoverScale > 0
+        ? userOptions.deathRecapPopoverScale
+        : 1;
   return {
     "--preview-scale": String(baseScale * extraScale),
   };
@@ -1986,6 +2067,8 @@ function buildActUrl(): string {
     q.set("skillPopoverScale", String(userOptions.skillPopoverScale));
   if (userOptions.amountPopoverScale !== 1)
     q.set("amountPopoverScale", String(userOptions.amountPopoverScale));
+  if (userOptions.deathRecapPopoverScale !== 1)
+    q.set("deathRecapPopoverScale", String(userOptions.deathRecapPopoverScale));
   if (userOptions.jobOrder.length > 0) q.set("jobOrder", JSON.stringify(userOptions.jobOrder));
   if (Object.keys(userOptions.jobSkillOrder).length > 0) {
     q.set("jobSkillOrder", JSON.stringify(userOptions.jobSkillOrder));
@@ -2006,6 +2089,18 @@ function copyActUrl() {
     )
     .catch(() => ElMessage.error(t("keigennRecord.copyFailed")));
 }
+function handleWrapperContextmenu(e: MouseEvent) {
+  if (store.isBrowser) {
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(".browser-toolbar") &&
+      !target.closest("button, input, select, .el-select, .toolbar-btn")
+    ) {
+      return;
+    }
+  }
+  e.preventDefault();
+}
 </script>
 
 <template>
@@ -2013,7 +2108,7 @@ function copyActUrl() {
     class="wrapper"
     :class="{ 'is-browser': store.isBrowser }"
     :style="{ '--scale': userOptions.scale, '--opacity': userOptions.opacity }"
-    @contextmenu.prevent
+    @contextmenu="handleWrapperContextmenu"
     @dragenter="handlePageDragEnter"
     @dragover="handlePageDragOver"
     @dragleave="handlePageDragLeave"
@@ -2241,7 +2336,7 @@ function copyActUrl() {
         <template v-if="settingsView === 'main'">
           <div class="settings-body">
             <div class="setting-row setting-wrap-row">
-              <span>{{ $t("keigennRecord.settings.lang") }}</span>
+              <SettingLabel :label="$t('keigennRecord.settings.lang')" :reset-keys="['lang']" />
               <div class="icon-type-group">
                 <button
                   v-for="opt in LANG_OPTIONS"
@@ -2258,12 +2353,8 @@ function copyActUrl() {
 
             <div class="settings-divider" />
 
-            <div
-              class="setting-row"
-              @mouseenter="openSliderPreview('scale', $event)"
-              @mouseleave="handleSliderMouseLeave"
-            >
-              <span>{{ $t("keigennRecord.settings.scale") }}</span>
+            <div class="setting-row">
+              <SettingLabel :label="$t('keigennRecord.settings.scale')" :reset-keys="['scale']" />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions.scale"
@@ -2271,9 +2362,6 @@ function copyActUrl() {
                   min="0.6"
                   max="2"
                   step="0.05"
-                  @pointerdown="handleSliderPointerDown('scale', $event)"
-                  @input="handleSliderInput('scale', $event)"
-                  @blur="handleSliderBlur"
                 />
                 <span class="setting-val">{{ Number(userOptions.scale).toFixed(2) }}</span>
               </span>
@@ -2283,7 +2371,10 @@ function copyActUrl() {
               @mouseenter="openSliderPreview('amount', $event)"
               @mouseleave="handleSliderMouseLeave"
             >
-              <span>{{ $t("keigennRecord.settings.amountPopoverScale") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.amountPopoverScale')"
+                :reset-keys="['amountPopoverScale']"
+              />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions.amountPopoverScale"
@@ -2300,8 +2391,36 @@ function copyActUrl() {
                 }}</span>
               </span>
             </div>
+            <div
+              class="setting-row"
+              @mouseenter="openSliderPreview('death-recap', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
+              <SettingLabel
+                :label="$t('keigennRecord.settings.deathRecapPopoverScale')"
+                :reset-keys="['deathRecapPopoverScale']"
+              />
+              <span class="setting-ctrl">
+                <input
+                  v-model.number="userOptions.deathRecapPopoverScale"
+                  type="range"
+                  min="0.6"
+                  max="2"
+                  step="0.05"
+                  @pointerdown="handleSliderPointerDown('death-recap', $event)"
+                  @input="handleSliderInput('death-recap', $event)"
+                  @blur="handleSliderBlur"
+                />
+                <span class="setting-val">{{
+                  Number(userOptions.deathRecapPopoverScale).toFixed(2)
+                }}</span>
+              </span>
+            </div>
             <div class="setting-row">
-              <span>{{ $t("keigennRecord.settings.opacity") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.opacity')"
+                :reset-keys="['opacity']"
+              />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions.opacity"
@@ -2314,7 +2433,10 @@ function copyActUrl() {
               </span>
             </div>
             <div class="setting-row setting-wrap-row">
-              <span>{{ $t("keigennRecord.settings.iconType") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.iconType')"
+                :reset-keys="['iconType']"
+              />
               <div class="choice-grid is-cols-4">
                 <button
                   v-for="val in [1, 2, 3, 4]"
@@ -2337,7 +2459,10 @@ function copyActUrl() {
               </div>
             </div>
             <div class="setting-row setting-wrap-row">
-              <span>{{ $t("keigennRecord.settings.minimizeStyle") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.minimizeStyle')"
+                :reset-keys="['minimizeStyle']"
+              />
               <div class="choice-grid is-cols-2">
                 <button
                   type="button"
@@ -2372,37 +2497,47 @@ function copyActUrl() {
             <div class="settings-divider" />
 
             <div class="setting-row">
-              <span>{{ $t("keigennRecord.settings.anonymous") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.anonymous')"
+                :reset-keys="['anonymous']"
+              />
               <input v-model="userOptions.anonymous" type="checkbox" />
             </div>
             <div class="setting-row">
-              <span>{{ $t("keigennRecord.settings.actionCN") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.actionCN')"
+                :reset-keys="['actionCN']"
+              />
               <input v-model="userOptions.actionCN" type="checkbox" />
             </div>
             <div class="setting-row">
-              <span>{{ $t("keigennRecord.settings.statusCN") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.statusCN')"
+                :reset-keys="['statusCN']"
+              />
               <input v-model="userOptions.statusCN" type="checkbox" />
             </div>
             <div class="setting-row">
-              <span class="setting-label"
-                >{{ $t("keigennRecord.settings.parseAA")
-                }}<span class="setting-hint">{{
-                  $t("keigennRecord.settings.newRecordsOnly")
-                }}</span></span
-              >
+              <SettingLabel
+                :label="$t('keigennRecord.settings.parseAA')"
+                :hint="$t('keigennRecord.settings.newRecordsOnly')"
+                :reset-keys="['parseAA']"
+              />
               <input v-model="userOptions.parseAA" type="checkbox" />
             </div>
             <div class="setting-row">
-              <span class="setting-label"
-                >{{ $t("keigennRecord.settings.parseDoT")
-                }}<span class="setting-hint">{{
-                  $t("keigennRecord.settings.newRecordsOnly")
-                }}</span></span
-              >
+              <SettingLabel
+                :label="$t('keigennRecord.settings.parseDoT')"
+                :hint="$t('keigennRecord.settings.newRecordsOnly')"
+                :reset-keys="['parseDoT']"
+              />
               <input v-model="userOptions.parseDoT" type="checkbox" />
             </div>
             <div class="setting-row">
-              <span>{{ $t("keigennRecord.settings.orderTop") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.orderTop')"
+                :reset-keys="['order']"
+              />
               <input
                 type="checkbox"
                 :checked="userOptions.order === 'unshift'"
@@ -2417,7 +2552,10 @@ function copyActUrl() {
             <div class="settings-divider" />
 
             <div class="setting-row setting-wrap-row">
-              <span>{{ $t("keigennRecord.settings.skillLayout") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.skillLayout')"
+                :reset-keys="['skillLayout']"
+              />
               <div class="icon-type-group">
                 <button
                   v-for="opt in SKILL_LAYOUT_OPTIONS"
@@ -2436,9 +2574,10 @@ function copyActUrl() {
               </div>
             </div>
             <div v-if="userOptions.skillLayout === 'matrix'" class="setting-row setting-sub-row">
-              <span class="setting-label">
-                {{ $t("keigennRecord.settings.singleInBoth") }}
-              </span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.singleInBoth')"
+                :reset-keys="['singleInBoth']"
+              />
               <input v-model="userOptions.singleInBoth" type="checkbox" />
             </div>
             <div
@@ -2446,7 +2585,10 @@ function copyActUrl() {
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
             >
-              <span>{{ $t(activeIconSizeMeta.labelKey) }}</span>
+              <SettingLabel
+                :label="$t(activeIconSizeMeta.labelKey)"
+                :reset-keys="[activeIconSizeMeta.key]"
+              />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions[activeIconSizeMeta.key]"
@@ -2467,7 +2609,14 @@ function copyActUrl() {
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
             >
-              <span>{{ $t("keigennRecord.settings.skillColsMatrix") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.skillColsMatrix')"
+                :reset-keys="[
+                  'skillColsMatrixParty',
+                  'skillColsMatrixOther',
+                  'skillColsMatrixSelf',
+                ]"
+              />
               <div class="col-limit-group">
                 <div v-for="col in MATRIX_COL_LIMIT_META" :key="col.key" class="col-limit-item">
                   <span class="col-limit-label">{{ $t(col.labelKey) }}</span>
@@ -2490,7 +2639,10 @@ function copyActUrl() {
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
             >
-              <span>{{ $t(activeLinearColLimitMeta.labelKey) }}</span>
+              <SettingLabel
+                :label="$t(activeLinearColLimitMeta.labelKey)"
+                :reset-keys="[activeLinearColLimitMeta.key]"
+              />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions[activeLinearColLimitMeta.key]"
@@ -2510,7 +2662,10 @@ function copyActUrl() {
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
             >
-              <span>{{ $t("keigennRecord.settings.skillPopoverScale") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.skillPopoverScale')"
+                :reset-keys="['skillPopoverScale']"
+              />
               <span class="setting-ctrl">
                 <input
                   v-model.number="userOptions.skillPopoverScale"
@@ -2528,7 +2683,10 @@ function copyActUrl() {
               </span>
             </div>
             <div class="setting-row setting-wrap-row">
-              <span>{{ $t("keigennRecord.settings.skillSort") }}</span>
+              <SettingLabel
+                :label="$t('keigennRecord.settings.skillSort')"
+                :reset-keys="['jobOrder', 'jobSkillOrder']"
+              />
               <button type="button" class="toolbar-btn icon-type-btn" @click="openSkillSortView">
                 {{ $t("keigennRecord.settings.configure") }} ›
               </button>
@@ -2590,6 +2748,11 @@ function copyActUrl() {
             :layout="userOptions.skillLayout"
             :anonymous="userOptions.anonymous"
             :single-in-both="userOptions.singleInBoth"
+          />
+          <DeathRecapView
+            v-else-if="settingsPreview.target === 'death-recap'"
+            :summary="previewDeathRecap.summary"
+            :rows="previewDeathRecap.rows"
           />
           <AmountDetailView v-else :detail="previewAmountDetail" />
         </div>
@@ -3174,7 +3337,7 @@ main {
     color: #eef2f7;
   }
 
-  > span:first-child:not(.setting-label) {
+  > span:first-child:not(.setting-label-root) {
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -3201,21 +3364,6 @@ main {
     accent-color: #3b7be0;
     cursor: pointer;
     flex-shrink: 0;
-  }
-
-  .setting-label {
-    display: inline-flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 2px 6px;
-    min-width: 0;
-    flex: 1;
-  }
-
-  .setting-hint {
-    font-size: 10.5px;
-    color: #828b99;
-    white-space: nowrap;
   }
 }
 
