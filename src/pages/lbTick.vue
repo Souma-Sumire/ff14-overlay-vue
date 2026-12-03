@@ -113,7 +113,7 @@ onUnmounted(() => {
     <div v-show="display" class="lb-container">
       <p id="percent">{{ $t("lbTick.lb") }}{{ (state.ratio * 100).toFixed(2) }}%</p>
       <p id="bonusTotal">
-        {{ $t("lbTick.bonus") }}:{{ ((state.bonusTotal / LB_MAX) * 100).toFixed(0) }}%
+        {{ $t("lbTick.bonus") }}{{ ((state.bonusTotal / LB_MAX) * 100).toFixed(0) }}%
       </p>
       <div id="extra">
         <p v-for="item in state.chainList" :key="item.key" class="anime">

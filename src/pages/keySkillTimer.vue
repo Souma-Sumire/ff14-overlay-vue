@@ -289,8 +289,9 @@ img {
   position: fixed;
   top: 0.5em;
   right: 0.5em;
-  width: min-content;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 1em);
+  white-space: normal;
   padding: 10px;
   background-color: rgba(20, 20, 20, 0.4);
   color: white;

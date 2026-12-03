@@ -425,8 +425,9 @@ pre {
   position: fixed;
   top: 0rem;
   right: 0rem;
-  width: min-content;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  white-space: normal;
   padding: 0.5rem;
   background-color: rgba(20, 20, 20, 0.4);
   color: white;

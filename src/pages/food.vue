@@ -425,7 +425,7 @@ onUnmounted(() => {
 
 .food-timer {
   flex-shrink: 0;
-  width: 4em;
+  min-width: 4em;
   text-align: right;
 
   &.danger {
@@ -504,7 +504,8 @@ onUnmounted(() => {
   top: 0;
   right: 0;
   font-size: 14px;
-  width: 6.5em;
+  width: max-content;
+  max-width: min(16em, calc(100vw - 16px));
   text-shadow:
     1px 1px 1px #000,
     -1px -1px 1px #000,
