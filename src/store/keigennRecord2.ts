@@ -1,4 +1,5 @@
 import type { Lang } from "@/types/lang";
+import { normalizeLocale } from "@/utils/getInitialLocale";
 import { defineStore } from "pinia";
 
 const DEBUG_SHOW_HEALS = false; // 调试用：主表显示治疗记录
@@ -227,14 +228,7 @@ function normalizeUserOptions(options: KeigennUserOptions): KeigennUserOptions {
   }
   options.jobOrder = parseNumberArray(options.jobOrder);
   options.jobSkillOrder = parseJobSkillOrder(options.jobSkillOrder);
-  if (
-    options.lang !== "zhCn" &&
-    options.lang !== "zhTw" &&
-    options.lang !== "en" &&
-    options.lang !== "ja"
-  ) {
-    options.lang = DEFAULT_USER_OPTIONS.lang;
-  }
+  options.lang = normalizeLocale(options.lang) ?? DEFAULT_USER_OPTIONS.lang;
   return options;
 }
 

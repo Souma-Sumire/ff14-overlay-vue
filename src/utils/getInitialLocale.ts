@@ -7,10 +7,10 @@ function normalizeLocale(raw?: string | null): Lang | null {
   if (!raw) return null;
   const lower = raw.trim().toLowerCase().replace(/_/g, "-");
   if (!lower) return null;
-  if (["zhtw", "zh-tw", "tw", "zh-hk", "hk", "zh-mo", "mo", "zh-hant"].includes(lower)) {
+  if (["zhtw", "zh-tw", "tw", "zh-hk", "hk", "zh-mo", "mo", "zh-hant", "tc"].includes(lower)) {
     return "zhTw";
   }
-  if (["zhcn", "zh-cn", "cn", "zh-hans", "zh"].includes(lower)) {
+  if (["zhcn", "zh-cn", "cn", "zh-hans", "zh", "sc"].includes(lower)) {
     return "zhCn";
   }
   if (lower === "jp" || lower.startsWith("ja")) {
@@ -33,9 +33,14 @@ function getBrowserLocale(): Lang {
   return "en";
 }
 
+function getUrlLocale(): Lang | null {
+  const hashParams = useUrlSearchParams("hash");
+  const searchParams = new URLSearchParams(window.location.search);
+  return normalizeLocale(hashParams.lang?.toString() ?? searchParams.get("lang"));
+}
+
 function getInitialLocale(): Lang {
-  const params = useUrlSearchParams("hash");
-  const urlLang = normalizeLocale(params.lang?.toString());
+  const urlLang = getUrlLocale();
 
   if (urlLang) {
     return urlLang;
@@ -58,4 +63,4 @@ async function loadLocaleMessages(lang: Lang) {
   }
 }
 
-export { getInitialLocale, loadLocaleMessages, normalizeLocale, SUPPORTED_LOCALES };
+export { getInitialLocale, getUrlLocale, loadLocaleMessages, normalizeLocale, SUPPORTED_LOCALES };
