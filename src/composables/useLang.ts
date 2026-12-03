@@ -1,10 +1,11 @@
 import type { CLang, Lang } from "@/types/lang";
+import { normalizeLocale } from "@/utils/getInitialLocale";
 import { useUrlSearchParams } from "@vueuse/core";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 const params = useUrlSearchParams("hash");
-const urlLang = params.lang?.toString() as Lang;
+const urlLang = normalizeLocale(params.lang?.toString());
 
 // 创建一个全局的 locale ref 用于跟踪当前语言
 const globalLocale = ref<Lang>(urlLang || "zhCn");
@@ -31,9 +32,10 @@ function useLang() {
   );
 
   function setLang(lang: Lang) {
+    const normalized = normalizeLocale(lang) ?? "zhCn";
     urlLangApplied = true;
-    i18n.locale.value = lang;
-    globalLocale.value = lang;
+    i18n.locale.value = normalized;
+    globalLocale.value = normalized;
   }
 
   return {

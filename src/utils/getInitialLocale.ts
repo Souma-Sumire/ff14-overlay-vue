@@ -3,18 +3,31 @@ import { useUrlSearchParams } from "@vueuse/core";
 
 const SUPPORTED_LOCALES = ["zhCn", "en", "ja", "zhTw"] as Lang[];
 
+function normalizeLocale(raw?: string | null): Lang | null {
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase().replace(/_/g, "-");
+  if (!lower) return null;
+  if (["zhtw", "zh-tw", "tw", "zh-hk", "hk", "zh-mo", "mo", "zh-hant"].includes(lower)) {
+    return "zhTw";
+  }
+  if (["zhcn", "zh-cn", "cn", "zh-hans", "zh"].includes(lower)) {
+    return "zhCn";
+  }
+  if (lower === "jp" || lower.startsWith("ja")) {
+    return "ja";
+  }
+  if (lower.startsWith("en")) {
+    return "en";
+  }
+  return null;
+}
+
 function getBrowserLocale(): Lang {
   const browserLangs = navigator.languages || [navigator.language];
 
   for (const browserLang of browserLangs) {
-    const lang = browserLang.toLowerCase();
-
-    if (lang.startsWith("zh")) {
-      const isTraditional = ["tw", "hk", "mo", "hant"].some((tag) => lang.includes(tag));
-      return isTraditional ? "zhTw" : "zhCn";
-    }
-    if (lang.startsWith("ja")) return "ja";
-    if (lang.startsWith("en")) return "en";
+    const matched = normalizeLocale(browserLang);
+    if (matched) return matched;
   }
 
   return "en";
@@ -22,10 +35,10 @@ function getBrowserLocale(): Lang {
 
 function getInitialLocale(): Lang {
   const params = useUrlSearchParams("hash");
-  const urlLang = params.lang?.toString();
+  const urlLang = normalizeLocale(params.lang?.toString());
 
-  if (urlLang && SUPPORTED_LOCALES.includes(urlLang as Lang)) {
-    return urlLang as Lang;
+  if (urlLang) {
+    return urlLang;
   }
 
   return getBrowserLocale() ?? ("zhCn" as Lang);
@@ -45,4 +58,4 @@ async function loadLocaleMessages(lang: Lang) {
   }
 }
 
-export { getInitialLocale, loadLocaleMessages, SUPPORTED_LOCALES };
+export { getInitialLocale, loadLocaleMessages, normalizeLocale, SUPPORTED_LOCALES };
