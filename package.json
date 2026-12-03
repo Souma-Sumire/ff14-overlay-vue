@@ -6,6 +6,8 @@
     "dev": "vp dev",
     "tsc": "vue-tsc --noEmit | grep -v 'cactbot/'",
     "build": "vp run submodule && vp run generate && vp build",
+    "deploy": "jiti scripts/deploy.ts",
+    "build:deploy": "vp run build && vp run deploy",
     "preview": "vp preview",
     "generate:role-action-categories": "jiti scripts/roleActionCategoryByJob.ts",
     "generate:action-upgrade-steps": "jiti scripts/actionUpgradeStepsBake.ts",
