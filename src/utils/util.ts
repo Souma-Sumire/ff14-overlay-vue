@@ -120,7 +120,7 @@ const baseJobEnumConverted: Record<number, number> = {
 
 const nameToFullName: Record<
   Job,
-  { en: string; ja: string; cn: string; simple1: string; simple2: string }
+  { en: string; ja: string; cn: string; simple1: string; simple2: string; jaSimple1: string }
 > = {
   NONE: {
     en: "Adventurer",
@@ -128,6 +128,7 @@ const nameToFullName: Record<
     cn: "冒险者",
     simple1: "冒",
     simple2: "冒险",
+    jaSimple1: "冒",
   },
   GLA: {
     en: "Gladiator",
@@ -135,6 +136,7 @@ const nameToFullName: Record<
     cn: "剑术师",
     simple1: "剑",
     simple2: "剑术",
+    jaSimple1: "剣",
   },
   PGL: {
     en: "Pugilist",
@@ -142,6 +144,7 @@ const nameToFullName: Record<
     cn: "格斗家",
     simple1: "斗",
     simple2: "格斗",
+    jaSimple1: "格",
   },
   MRD: {
     en: "Marauder",
@@ -149,6 +152,7 @@ const nameToFullName: Record<
     cn: "斧术师",
     simple1: "斧",
     simple2: "斧术",
+    jaSimple1: "斧",
   },
   LNC: {
     en: "Lancer",
@@ -156,6 +160,7 @@ const nameToFullName: Record<
     cn: "枪术师",
     simple1: "枪",
     simple2: "枪术",
+    jaSimple1: "槍",
   },
   ARC: {
     en: "Archer",
@@ -163,6 +168,7 @@ const nameToFullName: Record<
     cn: "弓箭手",
     simple1: "弓",
     simple2: "弓箭",
+    jaSimple1: "弓",
   },
   CNJ: {
     en: "Conjurer",
@@ -170,6 +176,7 @@ const nameToFullName: Record<
     cn: "幻术师",
     simple1: "幻",
     simple2: "幻术",
+    jaSimple1: "幻",
   },
   THM: {
     en: "Thaumaturge",
@@ -177,6 +184,7 @@ const nameToFullName: Record<
     cn: "咒术师",
     simple1: "咒",
     simple2: "咒术",
+    jaSimple1: "呪",
   },
   CRP: {
     en: "Carpenter",
@@ -184,6 +192,7 @@ const nameToFullName: Record<
     cn: "刻木匠",
     simple1: "刻",
     simple2: "刻木",
+    jaSimple1: "木",
   },
   BSM: {
     en: "Blacksmith",
@@ -191,6 +200,7 @@ const nameToFullName: Record<
     cn: "锻铁匠",
     simple1: "锻",
     simple2: "锻铁",
+    jaSimple1: "鍛",
   },
   ARM: {
     en: "Armorer",
@@ -198,6 +208,7 @@ const nameToFullName: Record<
     cn: "铸甲匠",
     simple1: "铸",
     simple2: "铸甲",
+    jaSimple1: "甲",
   },
   GSM: {
     en: "Goldsmith",
@@ -205,6 +216,7 @@ const nameToFullName: Record<
     cn: "雕金匠",
     simple1: "雕",
     simple2: "雕金",
+    jaSimple1: "彫",
   },
   LTW: {
     en: "Leatherworker",
@@ -212,6 +224,7 @@ const nameToFullName: Record<
     cn: "制革匠",
     simple1: "革",
     simple2: "制革",
+    jaSimple1: "革",
   },
   WVR: {
     en: "Weaver",
@@ -219,6 +232,7 @@ const nameToFullName: Record<
     cn: "裁衣匠",
     simple1: "裁",
     simple2: "裁衣",
+    jaSimple1: "裁",
   },
   ALC: {
     en: "Alchemist",
@@ -226,6 +240,7 @@ const nameToFullName: Record<
     cn: "炼金术士",
     simple1: "炼",
     simple2: "炼金",
+    jaSimple1: "錬",
   },
   CUL: {
     en: "Culinarian",
@@ -233,6 +248,7 @@ const nameToFullName: Record<
     cn: "烹调师",
     simple1: "烹",
     simple2: "烹调",
+    jaSimple1: "調",
   },
   MIN: {
     en: "Miner",
@@ -240,6 +256,7 @@ const nameToFullName: Record<
     cn: "采矿工",
     simple1: "采",
     simple2: "采矿",
+    jaSimple1: "採",
   },
   BTN: {
     en: "Botanist",
@@ -247,6 +264,7 @@ const nameToFullName: Record<
     cn: "园艺工",
     simple1: "园",
     simple2: "园艺",
+    jaSimple1: "園",
   },
   FSH: {
     en: "Fisher",
@@ -254,6 +272,7 @@ const nameToFullName: Record<
     cn: "捕鱼人",
     simple1: "捕",
     simple2: "捕鱼",
+    jaSimple1: "漁",
   },
   PLD: {
     en: "Paladin",
@@ -261,6 +280,7 @@ const nameToFullName: Record<
     cn: "骑士",
     simple1: "骑",
     simple2: "骑士",
+    jaSimple1: "ナ",
   },
   MNK: {
     en: "Monk",
@@ -268,6 +288,7 @@ const nameToFullName: Record<
     cn: "武僧",
     simple1: "僧",
     simple2: "武僧",
+    jaSimple1: "モ",
   },
   WAR: {
     en: "Warrior",
@@ -275,6 +296,7 @@ const nameToFullName: Record<
     cn: "战士",
     simple1: "战",
     simple2: "战士",
+    jaSimple1: "戦",
   },
   DRG: {
     en: "Dragoon",
@@ -282,6 +304,7 @@ const nameToFullName: Record<
     cn: "龙骑士",
     simple1: "龙",
     simple2: "龙骑",
+    jaSimple1: "竜",
   },
   BRD: {
     en: "Bard",
@@ -289,6 +312,7 @@ const nameToFullName: Record<
     cn: "吟游诗人",
     simple1: "诗",
     simple2: "诗人",
+    jaSimple1: "吟",
   },
   WHM: {
     en: "White Mage",
@@ -296,6 +320,7 @@ const nameToFullName: Record<
     cn: "白魔法师",
     simple1: "白",
     simple2: "白魔",
+    jaSimple1: "白",
   },
   BLM: {
     en: "Black Mage",
@@ -303,6 +328,7 @@ const nameToFullName: Record<
     cn: "黑魔法师",
     simple1: "黑",
     simple2: "黑魔",
+    jaSimple1: "黒",
   },
   ACN: {
     en: "Arcanist",
@@ -310,6 +336,7 @@ const nameToFullName: Record<
     cn: "秘术师",
     simple1: "秘",
     simple2: "秘术",
+    jaSimple1: "巴",
   },
   SMN: {
     en: "Summoner",
@@ -317,6 +344,7 @@ const nameToFullName: Record<
     cn: "召唤师",
     simple1: "召",
     simple2: "召唤",
+    jaSimple1: "召",
   },
   SCH: {
     en: "Scholar",
@@ -324,6 +352,7 @@ const nameToFullName: Record<
     cn: "学者",
     simple1: "学",
     simple2: "学者",
+    jaSimple1: "学",
   },
   ROG: {
     en: "Rogue",
@@ -331,6 +360,7 @@ const nameToFullName: Record<
     cn: "双剑师",
     simple1: "双",
     simple2: "双剑",
+    jaSimple1: "双",
   },
   NIN: {
     en: "Ninja",
@@ -338,6 +368,7 @@ const nameToFullName: Record<
     cn: "忍者",
     simple1: "忍",
     simple2: "忍者",
+    jaSimple1: "忍",
   },
   MCH: {
     en: "Machinist",
@@ -345,6 +376,7 @@ const nameToFullName: Record<
     cn: "机工士",
     simple1: "机",
     simple2: "机工",
+    jaSimple1: "機",
   },
   DRK: {
     en: "Dark Knight",
@@ -352,6 +384,7 @@ const nameToFullName: Record<
     cn: "暗黑骑士",
     simple1: "暗",
     simple2: "暗骑",
+    jaSimple1: "暗",
   },
   AST: {
     en: "Astrologian",
@@ -359,6 +392,7 @@ const nameToFullName: Record<
     cn: "占星术士",
     simple1: "占",
     simple2: "占星",
+    jaSimple1: "占",
   },
   SAM: {
     en: "Samurai",
@@ -366,6 +400,7 @@ const nameToFullName: Record<
     cn: "武士",
     simple1: "武",
     simple2: "武士",
+    jaSimple1: "侍",
   },
   RDM: {
     en: "Red Mage",
@@ -373,6 +408,7 @@ const nameToFullName: Record<
     cn: "赤魔法师",
     simple1: "赤",
     simple2: "赤魔",
+    jaSimple1: "赤",
   },
   BLU: {
     en: "Blue Mage",
@@ -380,6 +416,7 @@ const nameToFullName: Record<
     cn: "青魔法师",
     simple1: "青",
     simple2: "青魔",
+    jaSimple1: "青",
   },
   GNB: {
     en: "Gunbreaker",
@@ -387,6 +424,7 @@ const nameToFullName: Record<
     cn: "绝枪战士",
     simple1: "绝",
     simple2: "绝枪",
+    jaSimple1: "ガ",
   },
   DNC: {
     en: "Dancer",
@@ -394,6 +432,7 @@ const nameToFullName: Record<
     cn: "舞者",
     simple1: "舞",
     simple2: "舞者",
+    jaSimple1: "踊",
   },
   RPR: {
     en: "Reaper",
@@ -401,6 +440,7 @@ const nameToFullName: Record<
     cn: "钐镰客",
     simple1: "镰",
     simple2: "钐镰",
+    jaSimple1: "リ",
   },
   SGE: {
     en: "Sage",
@@ -408,6 +448,7 @@ const nameToFullName: Record<
     cn: "贤者",
     simple1: "贤",
     simple2: "贤者",
+    jaSimple1: "賢",
   },
   VPR: {
     en: "Viper",
@@ -415,6 +456,7 @@ const nameToFullName: Record<
     cn: "蛇武士",
     simple1: "蛇",
     simple2: "蛇武",
+    jaSimple1: "ヴ",
   },
   PCT: {
     en: "Pictomancer",
@@ -422,6 +464,7 @@ const nameToFullName: Record<
     cn: "绘灵法师",
     simple1: "绘",
     simple2: "绘灵",
+    jaSimple1: "ピ",
   },
   BST: {
     en: "Beastmaster",
@@ -429,6 +472,7 @@ const nameToFullName: Record<
     cn: "魔兽使",
     simple1: "兽",
     simple2: "魔兽",
+    jaSimple1: "獣",
   },
 };
 const allJobs = Object.keys(nameToJobEnum) as Job[];
