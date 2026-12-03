@@ -149,7 +149,7 @@ function showSettings() {
       <el-button @click="storeKeySkill.demoFullParty">
         {{ $t("keySkillTimer.test-all-jobs") }}
       </el-button>
-      <el-button v-if="dev" @click="() => storeKeySkill.shuffle()">
+      <el-button @click="() => storeKeySkill.shuffle()">
         {{ $t("keySkillTimer.test-8-party") }}
       </el-button>
       <el-button v-if="dev" @click="() => triggerAll(1)">
