@@ -14,14 +14,15 @@ import {
   addOverlayListener,
   removeOverlayListener,
 } from "../../cactbot/resources/overlay_plugin_api";
+import type { Job } from "../../cactbot/types/job";
 import type { Ref } from "vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useStorage } from "@vueuse/core";
 import CommonActWrapper from "@/components/common/ActWrapper.vue";
 
-const { t } = useLang();
+const { t, locale } = useLang();
 const { zoneType } = useZone();
-const party: Ref<{ id: string; name: string; jobName: string }[]> = ref([]);
+const party: Ref<{ id: string; name: string; job: Job; jobName: string }[]> = ref([]);
 const effectData = new Map<string, Food>();
 const medicineData = new Map<string, Medicine[]>();
 const uiData: Ref<Players[]> = useStorage("souma-food-ui-data", []);
@@ -33,6 +34,13 @@ const medicineTypeColorMap: Record<string, string> = {
   耐: "#FFF3AD", // 奶油黄
   智: "#7DABFF", // 亮蓝色
   意: "#85E3D1", // 柔和的亮青色
+};
+const medicineTypeLocaleKeyMap: Record<string, string> = {
+  刚: "food.medType.str",
+  巧: "food.medType.dex",
+  耐: "food.medType.vit",
+  智: "food.medType.int",
+  意: "food.medType.mnd",
 };
 const orderedUiData = computed(() =>
   demo.value || dev.value
@@ -166,14 +174,24 @@ const handlePartyChanged: EventMap["PartyChanged"] = (e) => {
   party.value = e.party
     .filter((v) => v.inParty)
     .map((v) => {
+      const job = Util.jobEnumToJob(v.job);
       return {
         id: v.id,
         name: v.name,
-        jobName: Util.jobToFullName(Util.jobEnumToJob(v.job)).simple2,
+        job,
+        jobName: Util.jobToFullName(job).simple2,
       };
     });
   fullUpdateFriendlyCombatants();
 };
+
+function getJobDisplayName(item: Players): string {
+  const lang = locale.value.toLowerCase();
+  if (lang.startsWith("en") || lang.startsWith("ja")) {
+    return item.job ?? item.jobName;
+  }
+  return item.jobName;
+}
 
 function getFoodParams(params: Food["params"], hq: boolean): string {
   const p = params
@@ -228,7 +246,7 @@ onUnmounted(() => {
         {{ $t("food.demo-text") }}
       </span>
     </template>
-    <div class="container" :class="{ demo }">
+    <div class="container">
       <div v-if="display" class="party-list">
         <p
           v-for="item in orderedUiData"
@@ -236,7 +254,7 @@ onUnmounted(() => {
           class="party-member"
           :style="{ order: getOrder(item) }"
         >
-          <span class="job-name">{{ item.jobName }}</span>
+          <span class="job-name">{{ getJobDisplayName(item) }}</span>
 
           <span class="food-status">
             <template v-if="item.food">
@@ -267,7 +285,9 @@ onUnmounted(() => {
             <div class="medicine-list">
               <span v-for="(med, index) in item.medicine" :key="index" class="medicine-record">
                 <span class="medicine-short" :style="{ color: medicineTypeColorMap[med.type] }">{{
-                  med.shortName
+                  medicineTypeLocaleKeyMap[med.type]
+                    ? t(medicineTypeLocaleKeyMap[med.type]!)
+                    : med.shortName
                 }}</span>
                 <span class="medicine-grade">{{ med.grade ?? "" }}</span>
                 <span class="medicine-hq-wrapper" :class="{ invisible: !med.hq }">
@@ -303,7 +323,8 @@ onUnmounted(() => {
 }
 
 .container {
-  font-family: "Microsoft YaHei", "Segoe UI", Tahoma, sans-serif;
+  font-family: "Consolas", "Cascadia Mono", "Microsoft YaHei", "Segoe UI", monospace;
+  font-variant-numeric: tabular-nums;
   color: #e0e0e0;
   width: fit-content;
   background-color: rgba(0, 0, 0, 0.01);
@@ -337,7 +358,7 @@ onUnmounted(() => {
 
 .job-name {
   font-weight: bold;
-  width: 2.5em;
+  width: 2.3em;
   flex-shrink: 0;
 }
 
@@ -364,11 +385,11 @@ onUnmounted(() => {
   position: relative;
   flex-shrink: 0;
   width: 0;
+  min-height: 1.25em;
 }
 
-.container:hover .food-name-wrapper,
-.container.demo .food-name-wrapper {
-  width: 8em;
+.container:hover .food-name-wrapper {
+  width: 9em;
   opacity: 1;
   visibility: visible;
 }
@@ -397,24 +418,27 @@ onUnmounted(() => {
   transform: translateY(100%);
 }
 
-.food-name-wrapper:hover .food-params,
-.food-name-wrapper.demo .food-params {
+.food-name-wrapper:hover .food-params {
   opacity: 0;
   transform: translateY(-100%);
 }
 
-.food-name-wrapper:hover .food-name,
-.food-name-wrapper.demo .food-name {
+.food-name-wrapper:hover .food-name {
   opacity: 1;
   transform: translateY(0);
 }
 
 .xiv.hq {
-  width: 1em;
+  width: 0.9em;
   height: 1em;
   line-height: 1em;
+  font-size: 12px;
+  transform: scale(0.76);
+  transform-origin: center;
   text-align: center;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-shadow: 0 0 0.2em orange;
   flex-shrink: 0;
 }
@@ -425,7 +449,7 @@ onUnmounted(() => {
 
 .food-timer {
   flex-shrink: 0;
-  min-width: 4em;
+  min-width: 3.6em;
   text-align: right;
 
   &.danger {
@@ -444,36 +468,38 @@ onUnmounted(() => {
   align-items: center;
   margin-left: 0.4em;
   flex-wrap: nowrap;
-  gap: 1px;
+  gap: 3px;
 }
 
 .medicine-record {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   flex-shrink: 0;
 }
 
 .medicine-hq-wrapper {
   width: 0;
   opacity: 0;
+  overflow: hidden;
   transition:
     width 0.2s ease,
     opacity 0.2s ease;
   display: flex;
   align-items: center;
-  margin-left: -1px;
+  justify-content: center;
 
   .xiv.hq {
-    font-size: 1em;
+    font-size: 12px;
+    transform: scale(0.76);
+    transform-origin: center;
     text-shadow: 0 0 2px orange;
-    width: 1em;
+    width: 0.9em;
     flex-shrink: 0;
   }
 }
 
-.container:hover .medicine-hq-wrapper,
-.container.demo .medicine-hq-wrapper {
+.container:hover .medicine-hq-wrapper {
   width: 0.85em;
   opacity: 1;
 }
@@ -487,9 +513,8 @@ onUnmounted(() => {
 .medicine-grade {
   font-size: 8px;
   color: #eee;
-  font-family: "Segoe UI", Tahoma, sans-serif;
   text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.7);
-  margin-left: -1px;
+  margin-left: 0;
 }
 
 .no-food {
@@ -503,9 +528,11 @@ onUnmounted(() => {
   position: fixed;
   top: 0;
   right: 0;
+  z-index: 200;
   font-size: 14px;
-  width: max-content;
-  max-width: min(16em, calc(100vw - 16px));
+  width: 8.5em;
+  max-width: calc(100vw - 16px);
+  overflow-wrap: break-word;
   text-shadow:
     1px 1px 1px #000,
     -1px -1px 1px #000,

@@ -1,3 +1,5 @@
+import type { Job } from "../../cactbot/types/job";
+
 export interface Food {
   expiredMillisecond: number;
   durationSeconds: number;
@@ -26,5 +28,6 @@ export interface Players {
   name: string;
   food: Food | undefined;
   medicine: Medicine[];
+  job?: Job;
   jobName: string;
 }

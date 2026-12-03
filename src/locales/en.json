@@ -37,7 +37,7 @@
     "Vitality": "VIT",
     "Spell Speed": "SPS",
     "Skill Speed": "SKS",
-    "Critical Hit": "CRt",
+    "Critical Hit": "CRT",
     "Direct Hit Rate": "DH",
     "Tenacity": "TEN",
     "Piety": "PIE",
@@ -58,7 +58,14 @@
     "Craftsmanship": "CRA",
     "Control": "CTL",
     "Gathering": "GAT",
-    "Perception": "PER"
+    "Perception": "PER",
+    "medType": {
+      "str": "S",
+      "dex": "D",
+      "vit": "V",
+      "int": "I",
+      "mnd": "M"
+    }
   },
   "obs2": {
     "portPlaceholder": "WebSocket Server Port",

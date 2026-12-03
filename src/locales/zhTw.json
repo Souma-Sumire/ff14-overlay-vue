@@ -58,7 +58,14 @@
     "Craftsmanship": "作",
     "Control": "加",
     "Gathering": "獲",
-    "Perception": "鑑"
+    "Perception": "鑑",
+    "medType": {
+      "str": "剛",
+      "dex": "巧",
+      "vit": "耐",
+      "int": "智",
+      "mnd": "意"
+    }
   },
   "obs2": {
     "portPlaceholder": "WebSocket 伺服器埠",
