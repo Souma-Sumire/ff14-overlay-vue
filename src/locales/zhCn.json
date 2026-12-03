@@ -701,7 +701,7 @@
     "import": "导入",
     "copySuccess": "导出成功",
     "importSuccess": "解析成功",
-    "importFail": "包含失败",
+    "importFail": "导入失败",
     "parseDat": "解析 DAT",
     "export": "导出",
     "exportSuccess": "导出成功",
