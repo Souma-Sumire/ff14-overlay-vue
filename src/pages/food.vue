@@ -185,9 +185,58 @@ const handlePartyChanged: EventMap["PartyChanged"] = (e) => {
   fullUpdateFriendlyCombatants();
 };
 
+const JA_JOB_SHORT: Partial<Record<Job, string>> = {
+  NONE: "冒",
+  GLA: "剣",
+  PGL: "格",
+  MRD: "斧",
+  LNC: "槍",
+  ARC: "弓",
+  CNJ: "幻",
+  THM: "呪",
+  CRP: "木",
+  BSM: "鍛",
+  ARM: "甲",
+  GSM: "彫",
+  LTW: "革",
+  WVR: "裁",
+  ALC: "錬",
+  CUL: "調",
+  MIN: "採",
+  BTN: "園",
+  FSH: "漁",
+  PLD: "ナ",
+  MNK: "モ",
+  WAR: "戦",
+  DRG: "竜",
+  BRD: "吟",
+  WHM: "白",
+  BLM: "黒",
+  ACN: "巴",
+  SMN: "召",
+  SCH: "学",
+  ROG: "双",
+  NIN: "忍",
+  MCH: "機",
+  DRK: "暗",
+  AST: "占",
+  SAM: "侍",
+  RDM: "赤",
+  BLU: "青",
+  GNB: "ガ",
+  DNC: "踊",
+  RPR: "リ",
+  SGE: "賢",
+  VPR: "ヴ",
+  PCT: "ピ",
+};
+
 function getJobDisplayName(item: Players): string {
   const lang = locale.value.toLowerCase();
-  if (lang.startsWith("en") || lang.startsWith("ja")) {
+  if (lang.startsWith("ja")) {
+    return (item.job && JA_JOB_SHORT[item.job]) ?? item.job ?? item.jobName;
+  }
+  if (lang.startsWith("en")) {
     return item.job ?? item.jobName;
   }
   return item.jobName;
