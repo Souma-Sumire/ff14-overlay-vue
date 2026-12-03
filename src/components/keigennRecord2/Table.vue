@@ -834,8 +834,9 @@ function buildRowCopyText(rowData: RowVO) {
     jobEnum,
   } = rowData;
   const sp = effect === "damage done" ? "" : `,${t(`keigennRecord.${effect}`)}`;
-  const jobName = Util.jobEnumToJob(jobEnum);
-  return `${time} ${t(`keigennRecord.job.${jobName}`)} ${props.actionKey === "action" ? action : actionCN} ${amount.toLocaleString()}(${t(`keigennRecord.${type}`)}) ${t(
+  const job = Util.jobEnumToJob(jobEnum);
+  const jobName = Util.jobToFullName(job, locale.value).simple2 || job;
+  return `${time} ${jobName} ${props.actionKey === "action" ? action : actionCN} ${amount.toLocaleString()}(${t(`keigennRecord.${type}`)}) ${t(
     "keigennRecord.reduction",
   )}(${(reduction * 100).toFixed(0)}%):${
     keigenns.length === 0 && sp === ""
