@@ -9,27 +9,15 @@ function getBrowserLocale(): Lang {
   for (const browserLang of browserLangs) {
     const lang = browserLang.toLowerCase();
 
-    switch (lang) {
-      case "zh-cn":
-      case "zh":
-        if (SUPPORTED_LOCALES.includes("zhCn")) return "zhCn" as Lang;
-        break;
-      case "zh-tw":
-      case "zh-hk":
-        if (SUPPORTED_LOCALES.includes("zhTw")) return "zhTw" as Lang;
-        break;
-      case "ja":
-      case "ja-jp":
-        if (SUPPORTED_LOCALES.includes("ja")) return "ja" as Lang;
-        break;
-      case "en":
-      case "en-us":
-        if (SUPPORTED_LOCALES.includes("en")) return "en" as Lang;
-        break;
+    if (lang.startsWith("zh")) {
+      const isTraditional = ["tw", "hk", "mo", "hant"].some((tag) => lang.includes(tag));
+      return isTraditional ? "zhTw" : "zhCn";
     }
+    if (lang.startsWith("ja")) return "ja";
+    if (lang.startsWith("en")) return "en";
   }
 
-  return "zhCn" as Lang;
+  return "en";
 }
 
 function getInitialLocale(): Lang {
