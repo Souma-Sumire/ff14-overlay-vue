@@ -37,3 +37,6 @@ jobs:
 
       - name: Lint
         run: vp check
+
+      - name: Check README Menus
+        run: vp run readme:check
