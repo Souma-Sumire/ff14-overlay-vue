@@ -66,4 +66,4 @@ function getCactbotLocaleMessage(text: Partial<Record<CLang, string>>): string {
   return text[lang] ?? text.cn ?? `${text.en} / ${text.ja}`;
 }
 
-export { getCactbotLocaleMessage, getLocaleMessage, localeToCactbotLang, useLang };
+export { getCactbotLocaleMessage, getLocaleMessage, globalLocale, localeToCactbotLang, useLang };

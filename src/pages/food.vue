@@ -186,14 +186,7 @@ const handlePartyChanged: EventMap["PartyChanged"] = (e) => {
 };
 
 function getJobDisplayName(item: Players): string {
-  const lang = locale.value.toLowerCase();
-  if (lang.startsWith("ja")) {
-    return (item.job && Util.jobToFullName(item.job)?.jaSimple1) ?? item.job ?? item.jobName;
-  }
-  if (lang.startsWith("en")) {
-    return item.job ?? item.jobName;
-  }
-  return item.jobName;
+  return item.job ? Util.jobToFullName(item.job, locale.value).simple2 : item.jobName;
 }
 
 function getFoodParams(params: Food["params"], hq: boolean): string {

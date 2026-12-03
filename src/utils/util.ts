@@ -1,5 +1,7 @@
 import type { Job, Role } from "../../cactbot/types/job";
 import type { FFIcon as Icon } from "../types/fflogs";
+import { globalLocale } from "@/composables/useLang";
+import classJobData from "@/resources/generated/classJob.json";
 
 const iconToJobEnum: Record<Icon, number> = {
   NONE: 0,
@@ -118,363 +120,29 @@ const baseJobEnumConverted: Record<number, number> = {
   7: 25, // 咒术师 - 黑魔法师
 } as const;
 
-const nameToFullName: Record<
-  Job,
-  { en: string; ja: string; cn: string; simple1: string; simple2: string; jaSimple1: string }
-> = {
-  NONE: {
-    en: "Adventurer",
-    ja: "すっぴん士",
-    cn: "冒险者",
-    simple1: "冒",
-    simple2: "冒险",
-    jaSimple1: "冒",
-  },
-  GLA: {
-    en: "Gladiator",
-    ja: "剣術士",
-    cn: "剑术师",
-    simple1: "剑",
-    simple2: "剑术",
-    jaSimple1: "剣",
-  },
-  PGL: {
-    en: "Pugilist",
-    ja: "格闘士",
-    cn: "格斗家",
-    simple1: "斗",
-    simple2: "格斗",
-    jaSimple1: "格",
-  },
-  MRD: {
-    en: "Marauder",
-    ja: "斧術士",
-    cn: "斧术师",
-    simple1: "斧",
-    simple2: "斧术",
-    jaSimple1: "斧",
-  },
-  LNC: {
-    en: "Lancer",
-    ja: "槍術士",
-    cn: "枪术师",
-    simple1: "枪",
-    simple2: "枪术",
-    jaSimple1: "槍",
-  },
-  ARC: {
-    en: "Archer",
-    ja: "弓術士",
-    cn: "弓箭手",
-    simple1: "弓",
-    simple2: "弓箭",
-    jaSimple1: "弓",
-  },
-  CNJ: {
-    en: "Conjurer",
-    ja: "幻術士",
-    cn: "幻术师",
-    simple1: "幻",
-    simple2: "幻术",
-    jaSimple1: "幻",
-  },
-  THM: {
-    en: "Thaumaturge",
-    ja: "呪術士",
-    cn: "咒术师",
-    simple1: "咒",
-    simple2: "咒术",
-    jaSimple1: "呪",
-  },
-  CRP: {
-    en: "Carpenter",
-    ja: "木工師",
-    cn: "刻木匠",
-    simple1: "刻",
-    simple2: "刻木",
-    jaSimple1: "木",
-  },
-  BSM: {
-    en: "Blacksmith",
-    ja: "鍛冶師",
-    cn: "锻铁匠",
-    simple1: "锻",
-    simple2: "锻铁",
-    jaSimple1: "鍛",
-  },
-  ARM: {
-    en: "Armorer",
-    ja: "甲冑師",
-    cn: "铸甲匠",
-    simple1: "铸",
-    simple2: "铸甲",
-    jaSimple1: "甲",
-  },
-  GSM: {
-    en: "Goldsmith",
-    ja: "彫金師",
-    cn: "雕金匠",
-    simple1: "雕",
-    simple2: "雕金",
-    jaSimple1: "彫",
-  },
-  LTW: {
-    en: "Leatherworker",
-    ja: "革細工師",
-    cn: "制革匠",
-    simple1: "革",
-    simple2: "制革",
-    jaSimple1: "革",
-  },
-  WVR: {
-    en: "Weaver",
-    ja: "裁縫師",
-    cn: "裁衣匠",
-    simple1: "裁",
-    simple2: "裁衣",
-    jaSimple1: "裁",
-  },
-  ALC: {
-    en: "Alchemist",
-    ja: "錬金術師",
-    cn: "炼金术士",
-    simple1: "炼",
-    simple2: "炼金",
-    jaSimple1: "錬",
-  },
-  CUL: {
-    en: "Culinarian",
-    ja: "調理師",
-    cn: "烹调师",
-    simple1: "烹",
-    simple2: "烹调",
-    jaSimple1: "調",
-  },
-  MIN: {
-    en: "Miner",
-    ja: "採掘師",
-    cn: "采矿工",
-    simple1: "采",
-    simple2: "采矿",
-    jaSimple1: "採",
-  },
-  BTN: {
-    en: "Botanist",
-    ja: "園芸師",
-    cn: "园艺工",
-    simple1: "园",
-    simple2: "园艺",
-    jaSimple1: "園",
-  },
-  FSH: {
-    en: "Fisher",
-    ja: "漁師",
-    cn: "捕鱼人",
-    simple1: "捕",
-    simple2: "捕鱼",
-    jaSimple1: "漁",
-  },
-  PLD: {
-    en: "Paladin",
-    ja: "ナイト",
-    cn: "骑士",
-    simple1: "骑",
-    simple2: "骑士",
-    jaSimple1: "ナ",
-  },
-  MNK: {
-    en: "Monk",
-    ja: "モンク",
-    cn: "武僧",
-    simple1: "僧",
-    simple2: "武僧",
-    jaSimple1: "モ",
-  },
-  WAR: {
-    en: "Warrior",
-    ja: "戦士",
-    cn: "战士",
-    simple1: "战",
-    simple2: "战士",
-    jaSimple1: "戦",
-  },
-  DRG: {
-    en: "Dragoon",
-    ja: "竜騎士",
-    cn: "龙骑士",
-    simple1: "龙",
-    simple2: "龙骑",
-    jaSimple1: "竜",
-  },
-  BRD: {
-    en: "Bard",
-    ja: "吟遊詩人",
-    cn: "吟游诗人",
-    simple1: "诗",
-    simple2: "诗人",
-    jaSimple1: "吟",
-  },
-  WHM: {
-    en: "White Mage",
-    ja: "白魔道士",
-    cn: "白魔法师",
-    simple1: "白",
-    simple2: "白魔",
-    jaSimple1: "白",
-  },
-  BLM: {
-    en: "Black Mage",
-    ja: "黒魔道士",
-    cn: "黑魔法师",
-    simple1: "黑",
-    simple2: "黑魔",
-    jaSimple1: "黒",
-  },
-  ACN: {
-    en: "Arcanist",
-    ja: "巴術士",
-    cn: "秘术师",
-    simple1: "秘",
-    simple2: "秘术",
-    jaSimple1: "巴",
-  },
-  SMN: {
-    en: "Summoner",
-    ja: "召喚士",
-    cn: "召唤师",
-    simple1: "召",
-    simple2: "召唤",
-    jaSimple1: "召",
-  },
-  SCH: {
-    en: "Scholar",
-    ja: "学者",
-    cn: "学者",
-    simple1: "学",
-    simple2: "学者",
-    jaSimple1: "学",
-  },
-  ROG: {
-    en: "Rogue",
-    ja: "双剣士",
-    cn: "双剑师",
-    simple1: "双",
-    simple2: "双剑",
-    jaSimple1: "双",
-  },
-  NIN: {
-    en: "Ninja",
-    ja: "忍者",
-    cn: "忍者",
-    simple1: "忍",
-    simple2: "忍者",
-    jaSimple1: "忍",
-  },
-  MCH: {
-    en: "Machinist",
-    ja: "機工士",
-    cn: "机工士",
-    simple1: "机",
-    simple2: "机工",
-    jaSimple1: "機",
-  },
-  DRK: {
-    en: "Dark Knight",
-    ja: "暗黒騎士",
-    cn: "暗黑骑士",
-    simple1: "暗",
-    simple2: "暗骑",
-    jaSimple1: "暗",
-  },
-  AST: {
-    en: "Astrologian",
-    ja: "占星術師",
-    cn: "占星术士",
-    simple1: "占",
-    simple2: "占星",
-    jaSimple1: "占",
-  },
-  SAM: {
-    en: "Samurai",
-    ja: "侍",
-    cn: "武士",
-    simple1: "武",
-    simple2: "武士",
-    jaSimple1: "侍",
-  },
-  RDM: {
-    en: "Red Mage",
-    ja: "赤魔道士",
-    cn: "赤魔法师",
-    simple1: "赤",
-    simple2: "赤魔",
-    jaSimple1: "赤",
-  },
-  BLU: {
-    en: "Blue Mage",
-    ja: "青魔道士",
-    cn: "青魔法师",
-    simple1: "青",
-    simple2: "青魔",
-    jaSimple1: "青",
-  },
-  GNB: {
-    en: "Gunbreaker",
-    ja: "ガンブレイカー",
-    cn: "绝枪战士",
-    simple1: "绝",
-    simple2: "绝枪",
-    jaSimple1: "ガ",
-  },
-  DNC: {
-    en: "Dancer",
-    ja: "踊り子",
-    cn: "舞者",
-    simple1: "舞",
-    simple2: "舞者",
-    jaSimple1: "踊",
-  },
-  RPR: {
-    en: "Reaper",
-    ja: "リーパー",
-    cn: "钐镰客",
-    simple1: "镰",
-    simple2: "钐镰",
-    jaSimple1: "リ",
-  },
-  SGE: {
-    en: "Sage",
-    ja: "賢者",
-    cn: "贤者",
-    simple1: "贤",
-    simple2: "贤者",
-    jaSimple1: "賢",
-  },
-  VPR: {
-    en: "Viper",
-    ja: "ヴァイパー",
-    cn: "蛇武士",
-    simple1: "蛇",
-    simple2: "蛇武",
-    jaSimple1: "ヴ",
-  },
-  PCT: {
-    en: "Pictomancer",
-    ja: "ピクトマンサー",
-    cn: "绘灵法师",
-    simple1: "绘",
-    simple2: "绘灵",
-    jaSimple1: "ピ",
-  },
-  BST: {
-    en: "Beastmaster",
-    ja: "魔獣使い",
-    cn: "魔兽使",
-    simple1: "兽",
-    simple2: "魔兽",
-    jaSimple1: "獣",
-  },
-};
+type ShortLangKey = "cn" | "tc" | "ja" | "en";
+
+interface ClassJobLocaleEntry {
+  en: string;
+  ja: string;
+  cn: string;
+  tc: string;
+  abbr: string;
+  simple1: Record<ShortLangKey, string>;
+  simple2: Record<ShortLangKey, string>;
+}
+
+const nameToFullName = classJobData as Record<Job, ClassJobLocaleEntry>;
+
+function resolveShortLang(lang?: string): ShortLangKey {
+  const raw = (lang ?? globalLocale.value ?? "zhCn").toLowerCase();
+  if (raw.startsWith("ja")) return "ja";
+  if (raw.startsWith("en")) return "en";
+  if (raw === "zhtw" || raw.includes("tw") || raw.includes("hk") || raw.includes("hant")) {
+    return "tc";
+  }
+  return "cn";
+}
 const allJobs = Object.keys(nameToJobEnum) as Job[];
 const allIcons = Object.keys(iconToJobEnum) as Icon[];
 const allRoles = ["tank", "healer", "dps", "crafter", "gatherer", "none"] as Role[];
@@ -568,8 +236,18 @@ const Util = {
   getBattleJobs: (): readonly Job[] => battleJobs,
   getBattleJobs2: (): readonly Job[] => battleJobs2,
   getBattleJobs3: (): readonly Job[] => battleJobs.filter((v) => !baseJob.includes(v)),
-  jobToFullName: (job: Job) => {
-    return nameToFullName[job];
+  jobToFullName: (job: Job, lang?: string) => {
+    const entry = nameToFullName[job] ?? nameToFullName.NONE;
+    const key = resolveShortLang(lang);
+    return {
+      en: entry.en,
+      ja: entry.ja,
+      cn: entry.cn,
+      tc: entry.tc,
+      abbr: entry.abbr,
+      simple1: entry.simple1[key],
+      simple2: entry.simple2[key],
+    };
   },
   iconToJobEnum: (icon: Icon) => {
     return iconToJobEnum[icon] ?? 0;

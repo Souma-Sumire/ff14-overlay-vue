@@ -13,6 +13,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const scripts: string[] = [
+  "classJob.ts",
   "aethercurrent.ts",
   "aetheryte.ts",
   "action.ts",

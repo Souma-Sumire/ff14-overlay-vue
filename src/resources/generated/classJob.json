@@ -1,0 +1,838 @@
+{
+  "NONE": {
+    "en": "Adventurer",
+    "ja": "すっぴん士",
+    "cn": "冒险者",
+    "tc": "冒險者",
+    "abbr": "ADV",
+    "simple1": {
+      "cn": "冒",
+      "tc": "冒",
+      "ja": "冒",
+      "en": "ADV"
+    },
+    "simple2": {
+      "cn": "冒险",
+      "tc": "冒險",
+      "ja": "冒",
+      "en": "ADV"
+    }
+  },
+  "GLA": {
+    "en": "Gladiator",
+    "ja": "剣術士",
+    "cn": "剑术师",
+    "tc": "劍術士",
+    "abbr": "GLA",
+    "simple1": {
+      "cn": "剑",
+      "tc": "劍",
+      "ja": "剣",
+      "en": "GLA"
+    },
+    "simple2": {
+      "cn": "剑术",
+      "tc": "劍術",
+      "ja": "剣",
+      "en": "GLA"
+    }
+  },
+  "PGL": {
+    "en": "Pugilist",
+    "ja": "格闘士",
+    "cn": "格斗家",
+    "tc": "格鬥士",
+    "abbr": "PGL",
+    "simple1": {
+      "cn": "格",
+      "tc": "格",
+      "ja": "格",
+      "en": "PGL"
+    },
+    "simple2": {
+      "cn": "格斗",
+      "tc": "格鬥",
+      "ja": "格",
+      "en": "PGL"
+    }
+  },
+  "MRD": {
+    "en": "Marauder",
+    "ja": "斧術士",
+    "cn": "斧术师",
+    "tc": "斧術士",
+    "abbr": "MRD",
+    "simple1": {
+      "cn": "斧",
+      "tc": "斧",
+      "ja": "斧",
+      "en": "MRD"
+    },
+    "simple2": {
+      "cn": "斧术",
+      "tc": "斧術",
+      "ja": "斧",
+      "en": "MRD"
+    }
+  },
+  "LNC": {
+    "en": "Lancer",
+    "ja": "槍術士",
+    "cn": "枪术师",
+    "tc": "槍術士",
+    "abbr": "LNC",
+    "simple1": {
+      "cn": "枪",
+      "tc": "槍",
+      "ja": "槍",
+      "en": "LNC"
+    },
+    "simple2": {
+      "cn": "枪术",
+      "tc": "槍術",
+      "ja": "槍",
+      "en": "LNC"
+    }
+  },
+  "ARC": {
+    "en": "Archer",
+    "ja": "弓術士",
+    "cn": "弓箭手",
+    "tc": "弓術士",
+    "abbr": "ARC",
+    "simple1": {
+      "cn": "弓",
+      "tc": "弓",
+      "ja": "弓",
+      "en": "ARC"
+    },
+    "simple2": {
+      "cn": "弓箭",
+      "tc": "弓術",
+      "ja": "弓",
+      "en": "ARC"
+    }
+  },
+  "CNJ": {
+    "en": "Conjurer",
+    "ja": "幻術士",
+    "cn": "幻术师",
+    "tc": "幻術士",
+    "abbr": "CNJ",
+    "simple1": {
+      "cn": "幻",
+      "tc": "幻",
+      "ja": "幻",
+      "en": "CNJ"
+    },
+    "simple2": {
+      "cn": "幻术",
+      "tc": "幻術",
+      "ja": "幻",
+      "en": "CNJ"
+    }
+  },
+  "THM": {
+    "en": "Thaumaturge",
+    "ja": "呪術士",
+    "cn": "咒术师",
+    "tc": "咒術士",
+    "abbr": "THM",
+    "simple1": {
+      "cn": "咒",
+      "tc": "咒",
+      "ja": "呪",
+      "en": "THM"
+    },
+    "simple2": {
+      "cn": "咒术",
+      "tc": "咒術",
+      "ja": "呪",
+      "en": "THM"
+    }
+  },
+  "CRP": {
+    "en": "Carpenter",
+    "ja": "木工師",
+    "cn": "刻木匠",
+    "tc": "木工師",
+    "abbr": "CRP",
+    "simple1": {
+      "cn": "木",
+      "tc": "木",
+      "ja": "木",
+      "en": "CRP"
+    },
+    "simple2": {
+      "cn": "刻木",
+      "tc": "木工",
+      "ja": "木",
+      "en": "CRP"
+    }
+  },
+  "BSM": {
+    "en": "Blacksmith",
+    "ja": "鍛冶師",
+    "cn": "锻铁匠",
+    "tc": "鍛造師",
+    "abbr": "BSM",
+    "simple1": {
+      "cn": "锻",
+      "tc": "鍛",
+      "ja": "鍛",
+      "en": "BSM"
+    },
+    "simple2": {
+      "cn": "锻铁",
+      "tc": "鍛造",
+      "ja": "鍛",
+      "en": "BSM"
+    }
+  },
+  "ARM": {
+    "en": "Armorer",
+    "ja": "甲冑師",
+    "cn": "铸甲匠",
+    "tc": "甲冑師",
+    "abbr": "ARM",
+    "simple1": {
+      "cn": "甲",
+      "tc": "甲",
+      "ja": "甲",
+      "en": "ARM"
+    },
+    "simple2": {
+      "cn": "铸甲",
+      "tc": "甲冑",
+      "ja": "甲",
+      "en": "ARM"
+    }
+  },
+  "GSM": {
+    "en": "Goldsmith",
+    "ja": "彫金師",
+    "cn": "雕金匠",
+    "tc": "金工師",
+    "abbr": "GSM",
+    "simple1": {
+      "cn": "雕",
+      "tc": "金",
+      "ja": "彫",
+      "en": "GSM"
+    },
+    "simple2": {
+      "cn": "雕金",
+      "tc": "金工",
+      "ja": "彫",
+      "en": "GSM"
+    }
+  },
+  "LTW": {
+    "en": "Leatherworker",
+    "ja": "革細工師",
+    "cn": "制革匠",
+    "tc": "皮革師",
+    "abbr": "LTW",
+    "simple1": {
+      "cn": "革",
+      "tc": "革",
+      "ja": "革",
+      "en": "LTW"
+    },
+    "simple2": {
+      "cn": "制革",
+      "tc": "皮革",
+      "ja": "革",
+      "en": "LTW"
+    }
+  },
+  "WVR": {
+    "en": "Weaver",
+    "ja": "裁縫師",
+    "cn": "裁衣匠",
+    "tc": "裁縫師",
+    "abbr": "WVR",
+    "simple1": {
+      "cn": "裁",
+      "tc": "裁",
+      "ja": "裁",
+      "en": "WVR"
+    },
+    "simple2": {
+      "cn": "裁衣",
+      "tc": "裁縫",
+      "ja": "裁",
+      "en": "WVR"
+    }
+  },
+  "ALC": {
+    "en": "Alchemist",
+    "ja": "錬金術師",
+    "cn": "炼金术士",
+    "tc": "鍊金術師",
+    "abbr": "ALC",
+    "simple1": {
+      "cn": "炼",
+      "tc": "鍊",
+      "ja": "錬",
+      "en": "ALC"
+    },
+    "simple2": {
+      "cn": "炼金",
+      "tc": "鍊金",
+      "ja": "錬",
+      "en": "ALC"
+    }
+  },
+  "CUL": {
+    "en": "Culinarian",
+    "ja": "調理師",
+    "cn": "烹调师",
+    "tc": "烹調師",
+    "abbr": "CUL",
+    "simple1": {
+      "cn": "烹",
+      "tc": "烹",
+      "ja": "調",
+      "en": "CUL"
+    },
+    "simple2": {
+      "cn": "烹调",
+      "tc": "烹調",
+      "ja": "調",
+      "en": "CUL"
+    }
+  },
+  "MIN": {
+    "en": "Miner",
+    "ja": "採掘師",
+    "cn": "采矿工",
+    "tc": "採掘師",
+    "abbr": "MIN",
+    "simple1": {
+      "cn": "矿",
+      "tc": "掘",
+      "ja": "採",
+      "en": "MIN"
+    },
+    "simple2": {
+      "cn": "采矿",
+      "tc": "採掘",
+      "ja": "採",
+      "en": "MIN"
+    }
+  },
+  "BTN": {
+    "en": "Botanist",
+    "ja": "園芸師",
+    "cn": "园艺工",
+    "tc": "園藝師",
+    "abbr": "BTN",
+    "simple1": {
+      "cn": "园",
+      "tc": "園",
+      "ja": "園",
+      "en": "BTN"
+    },
+    "simple2": {
+      "cn": "园艺",
+      "tc": "園藝",
+      "ja": "園",
+      "en": "BTN"
+    }
+  },
+  "FSH": {
+    "en": "Fisher",
+    "ja": "漁師",
+    "cn": "捕鱼人",
+    "tc": "漁師",
+    "abbr": "FSH",
+    "simple1": {
+      "cn": "鱼",
+      "tc": "漁",
+      "ja": "漁",
+      "en": "FSH"
+    },
+    "simple2": {
+      "cn": "捕鱼",
+      "tc": "漁師",
+      "ja": "漁",
+      "en": "FSH"
+    }
+  },
+  "PLD": {
+    "en": "Paladin",
+    "ja": "ナイト",
+    "cn": "骑士",
+    "tc": "騎士",
+    "abbr": "PLD",
+    "simple1": {
+      "cn": "骑",
+      "tc": "騎",
+      "ja": "ナ",
+      "en": "PLD"
+    },
+    "simple2": {
+      "cn": "骑士",
+      "tc": "騎士",
+      "ja": "ナ",
+      "en": "PLD"
+    }
+  },
+  "MNK": {
+    "en": "Monk",
+    "ja": "モンク",
+    "cn": "武僧",
+    "tc": "武僧",
+    "abbr": "MNK",
+    "simple1": {
+      "cn": "僧",
+      "tc": "僧",
+      "ja": "モ",
+      "en": "MNK"
+    },
+    "simple2": {
+      "cn": "武僧",
+      "tc": "武僧",
+      "ja": "モ",
+      "en": "MNK"
+    }
+  },
+  "WAR": {
+    "en": "Warrior",
+    "ja": "戦士",
+    "cn": "战士",
+    "tc": "戰士",
+    "abbr": "WAR",
+    "simple1": {
+      "cn": "战",
+      "tc": "戰",
+      "ja": "戦",
+      "en": "WAR"
+    },
+    "simple2": {
+      "cn": "战士",
+      "tc": "戰士",
+      "ja": "戦",
+      "en": "WAR"
+    }
+  },
+  "DRG": {
+    "en": "Dragoon",
+    "ja": "竜騎士",
+    "cn": "龙骑士",
+    "tc": "龍騎士",
+    "abbr": "DRG",
+    "simple1": {
+      "cn": "龙",
+      "tc": "龍",
+      "ja": "竜",
+      "en": "DRG"
+    },
+    "simple2": {
+      "cn": "龙骑",
+      "tc": "龍騎",
+      "ja": "竜",
+      "en": "DRG"
+    }
+  },
+  "BRD": {
+    "en": "Bard",
+    "ja": "吟遊詩人",
+    "cn": "吟游诗人",
+    "tc": "吟遊詩人",
+    "abbr": "BRD",
+    "simple1": {
+      "cn": "诗",
+      "tc": "詩",
+      "ja": "吟",
+      "en": "BRD"
+    },
+    "simple2": {
+      "cn": "诗人",
+      "tc": "詩人",
+      "ja": "吟",
+      "en": "BRD"
+    }
+  },
+  "WHM": {
+    "en": "White Mage",
+    "ja": "白魔道士",
+    "cn": "白魔法师",
+    "tc": "白魔道士",
+    "abbr": "WHM",
+    "simple1": {
+      "cn": "白",
+      "tc": "白",
+      "ja": "白",
+      "en": "WHM"
+    },
+    "simple2": {
+      "cn": "白魔",
+      "tc": "白魔",
+      "ja": "白",
+      "en": "WHM"
+    }
+  },
+  "BLM": {
+    "en": "Black Mage",
+    "ja": "黒魔道士",
+    "cn": "黑魔法师",
+    "tc": "黑魔道士",
+    "abbr": "BLM",
+    "simple1": {
+      "cn": "黑",
+      "tc": "黑",
+      "ja": "黒",
+      "en": "BLM"
+    },
+    "simple2": {
+      "cn": "黑魔",
+      "tc": "黑魔",
+      "ja": "黒",
+      "en": "BLM"
+    }
+  },
+  "ACN": {
+    "en": "Arcanist",
+    "ja": "巴術士",
+    "cn": "秘术师",
+    "tc": "巴術士",
+    "abbr": "ACN",
+    "simple1": {
+      "cn": "秘",
+      "tc": "巴",
+      "ja": "巴",
+      "en": "ACN"
+    },
+    "simple2": {
+      "cn": "秘术",
+      "tc": "巴術",
+      "ja": "巴",
+      "en": "ACN"
+    }
+  },
+  "SMN": {
+    "en": "Summoner",
+    "ja": "召喚士",
+    "cn": "召唤师",
+    "tc": "召喚士",
+    "abbr": "SMN",
+    "simple1": {
+      "cn": "召",
+      "tc": "召",
+      "ja": "召",
+      "en": "SMN"
+    },
+    "simple2": {
+      "cn": "召唤",
+      "tc": "召喚",
+      "ja": "召",
+      "en": "SMN"
+    }
+  },
+  "SCH": {
+    "en": "Scholar",
+    "ja": "学者",
+    "cn": "学者",
+    "tc": "學者",
+    "abbr": "SCH",
+    "simple1": {
+      "cn": "学",
+      "tc": "學",
+      "ja": "学",
+      "en": "SCH"
+    },
+    "simple2": {
+      "cn": "学者",
+      "tc": "學者",
+      "ja": "学",
+      "en": "SCH"
+    }
+  },
+  "ROG": {
+    "en": "Rogue",
+    "ja": "双剣士",
+    "cn": "双剑师",
+    "tc": "雙劍士",
+    "abbr": "ROG",
+    "simple1": {
+      "cn": "双",
+      "tc": "雙",
+      "ja": "双",
+      "en": "ROG"
+    },
+    "simple2": {
+      "cn": "双剑",
+      "tc": "雙劍",
+      "ja": "双",
+      "en": "ROG"
+    }
+  },
+  "NIN": {
+    "en": "Ninja",
+    "ja": "忍者",
+    "cn": "忍者",
+    "tc": "忍者",
+    "abbr": "NIN",
+    "simple1": {
+      "cn": "忍",
+      "tc": "忍",
+      "ja": "忍",
+      "en": "NIN"
+    },
+    "simple2": {
+      "cn": "忍者",
+      "tc": "忍者",
+      "ja": "忍",
+      "en": "NIN"
+    }
+  },
+  "MCH": {
+    "en": "Machinist",
+    "ja": "機工士",
+    "cn": "机工士",
+    "tc": "機工士",
+    "abbr": "MCH",
+    "simple1": {
+      "cn": "机",
+      "tc": "機",
+      "ja": "機",
+      "en": "MCH"
+    },
+    "simple2": {
+      "cn": "机工",
+      "tc": "機工",
+      "ja": "機",
+      "en": "MCH"
+    }
+  },
+  "DRK": {
+    "en": "Dark Knight",
+    "ja": "暗黒騎士",
+    "cn": "暗黑骑士",
+    "tc": "暗黑騎士",
+    "abbr": "DRK",
+    "simple1": {
+      "cn": "暗",
+      "tc": "暗",
+      "ja": "暗",
+      "en": "DRK"
+    },
+    "simple2": {
+      "cn": "暗骑",
+      "tc": "暗騎",
+      "ja": "暗",
+      "en": "DRK"
+    }
+  },
+  "AST": {
+    "en": "Astrologian",
+    "ja": "占星術師",
+    "cn": "占星术士",
+    "tc": "占星術師",
+    "abbr": "AST",
+    "simple1": {
+      "cn": "占",
+      "tc": "占",
+      "ja": "占",
+      "en": "AST"
+    },
+    "simple2": {
+      "cn": "占星",
+      "tc": "占星",
+      "ja": "占",
+      "en": "AST"
+    }
+  },
+  "SAM": {
+    "en": "Samurai",
+    "ja": "侍",
+    "cn": "武士",
+    "tc": "武士",
+    "abbr": "SAM",
+    "simple1": {
+      "cn": "武",
+      "tc": "武",
+      "ja": "侍",
+      "en": "SAM"
+    },
+    "simple2": {
+      "cn": "武士",
+      "tc": "武士",
+      "ja": "侍",
+      "en": "SAM"
+    }
+  },
+  "RDM": {
+    "en": "Red Mage",
+    "ja": "赤魔道士",
+    "cn": "赤魔法师",
+    "tc": "赤魔道士",
+    "abbr": "RDM",
+    "simple1": {
+      "cn": "赤",
+      "tc": "紅",
+      "ja": "赤",
+      "en": "RDM"
+    },
+    "simple2": {
+      "cn": "赤魔",
+      "tc": "赤魔",
+      "ja": "赤",
+      "en": "RDM"
+    }
+  },
+  "BLU": {
+    "en": "Blue Mage",
+    "ja": "青魔道士",
+    "cn": "青魔法师",
+    "tc": "青魔道士",
+    "abbr": "BLU",
+    "simple1": {
+      "cn": "青",
+      "tc": "青",
+      "ja": "青",
+      "en": "BLU"
+    },
+    "simple2": {
+      "cn": "青魔",
+      "tc": "青魔",
+      "ja": "青",
+      "en": "BLU"
+    }
+  },
+  "GNB": {
+    "en": "Gunbreaker",
+    "ja": "ガンブレイカー",
+    "cn": "绝枪战士",
+    "tc": "絕槍戰士",
+    "abbr": "GNB",
+    "simple1": {
+      "cn": "绝",
+      "tc": "絕",
+      "ja": "ガ",
+      "en": "GNB"
+    },
+    "simple2": {
+      "cn": "绝枪",
+      "tc": "絕槍",
+      "ja": "ガ",
+      "en": "GNB"
+    }
+  },
+  "DNC": {
+    "en": "Dancer",
+    "ja": "踊り子",
+    "cn": "舞者",
+    "tc": "舞者",
+    "abbr": "DNC",
+    "simple1": {
+      "cn": "舞",
+      "tc": "舞",
+      "ja": "踊",
+      "en": "DNC"
+    },
+    "simple2": {
+      "cn": "舞者",
+      "tc": "舞者",
+      "ja": "踊",
+      "en": "DNC"
+    }
+  },
+  "RPR": {
+    "en": "Reaper",
+    "ja": "リーパー",
+    "cn": "钐镰客",
+    "tc": "奪魂者",
+    "abbr": "RPR",
+    "simple1": {
+      "cn": "钐",
+      "tc": "魂",
+      "ja": "リ",
+      "en": "RPR"
+    },
+    "simple2": {
+      "cn": "钐镰",
+      "tc": "奪魂",
+      "ja": "リ",
+      "en": "RPR"
+    }
+  },
+  "SGE": {
+    "en": "Sage",
+    "ja": "賢者",
+    "cn": "贤者",
+    "tc": "賢者",
+    "abbr": "SGE",
+    "simple1": {
+      "cn": "贤",
+      "tc": "賢",
+      "ja": "賢",
+      "en": "SGE"
+    },
+    "simple2": {
+      "cn": "贤者",
+      "tc": "賢者",
+      "ja": "賢",
+      "en": "SGE"
+    }
+  },
+  "VPR": {
+    "en": "Viper",
+    "ja": "ヴァイパー",
+    "cn": "蝰蛇剑士",
+    "tc": "毒蛇劍士",
+    "abbr": "VPR",
+    "simple1": {
+      "cn": "蛇",
+      "tc": "蛇",
+      "ja": "ヴ",
+      "en": "VPR"
+    },
+    "simple2": {
+      "cn": "蝰蛇",
+      "tc": "毒蛇",
+      "ja": "ヴ",
+      "en": "VPR"
+    }
+  },
+  "PCT": {
+    "en": "Pictomancer",
+    "ja": "ピクトマンサー",
+    "cn": "绘灵法师",
+    "tc": "繪靈法師",
+    "abbr": "PCT",
+    "simple1": {
+      "cn": "绘",
+      "tc": "繪",
+      "ja": "ピ",
+      "en": "PCT"
+    },
+    "simple2": {
+      "cn": "绘灵",
+      "tc": "繪靈",
+      "ja": "ピ",
+      "en": "PCT"
+    }
+  },
+  "BST": {
+    "en": "Beastmaster",
+    "ja": "魔獣使い",
+    "cn": "驯兽师",
+    "tc": "驯兽师",
+    "abbr": "BST",
+    "simple1": {
+      "cn": "兽",
+      "tc": "驯",
+      "ja": "獣",
+      "en": "BST"
+    },
+    "simple2": {
+      "cn": "驯兽",
+      "tc": "驯兽",
+      "ja": "獣",
+      "en": "BST"
+    }
+  }
+}
