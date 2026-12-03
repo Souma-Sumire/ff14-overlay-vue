@@ -59,6 +59,9 @@ export function getRawMenuData(
   locale: string,
   t: (key: string, args?: (string | number)[]) => string,
 ): Menu[] {
+  const isZhCn = locale === "zhCn";
+  const cnFlag = isZhCn ? 1 : 0;
+  const xivApi = isZhCn ? "cafemaker" : "xivapi";
   return [
     {
       title: "startPages.menu.github_patch",
@@ -94,7 +97,7 @@ export function getRawMenuData(
       title: "startPages.menu.keigenn_record2",
       type: "悬浮窗",
       category: "combat",
-      path: `keigennRecord2?scale=1&opacity=0.9&targetType=icon&iconType=2&parseAA=1&parseDoT=0&minimize=0&actionCN=1&statusCN=1&order=unshift&lang=${locale}`,
+      path: `keigennRecord2?scale=1&opacity=0.9&targetType=icon&iconType=2&parseAA=1&parseDoT=0&minimize=0&actionCN=${cnFlag}&statusCN=${cnFlag}&order=unshift&lang=${locale}`,
       comment: "startPages.comment.keigenn_record2_params",
       direction: "row-reverse",
       src: "keigennRecord2.webp",
@@ -174,7 +177,7 @@ export function getRawMenuData(
       title: "startPages.menu.casting_monitor",
       type: "悬浮窗",
       category: "combat",
-      path: `castingMonitor?duration=15&displayAA=false&type=focus&api=cafemaker&showHeader=true&syncFocusWS=false&lang=${locale}`,
+      path: `castingMonitor?duration=15&displayAA=false&type=focus&api=${xivApi}&showHeader=true&syncFocusWS=false&lang=${locale}`,
       src: "castingMonitor.webp",
       comment: "startPages.comment.casting_monitor_params",
     },
