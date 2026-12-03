@@ -3299,6 +3299,7 @@ main {
 
 .settings-body {
   padding: 10px 10px 10px 14px;
+  overflow-x: hidden;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -3599,6 +3600,7 @@ main {
   background: rgba(0, 0, 0, 0.18);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

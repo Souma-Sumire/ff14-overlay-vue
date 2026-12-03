@@ -52,33 +52,37 @@ function handleReset() {
 
 <style scoped lang="scss">
 .setting-label-root {
-  display: inline-flex;
-  align-items: center;
-  gap: 0 3px;
-  white-space: nowrap;
-  flex-shrink: 0;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+  overflow-wrap: break-word;
 
   &.has-hint {
     flex: 1;
-    min-width: 0;
-    flex-wrap: wrap;
-    white-space: normal;
-    gap: 2px 5px;
   }
 }
 
+.setting-label-text {
+  vertical-align: middle;
+}
+
 .setting-hint {
+  margin-left: 5px;
   font-size: 10.5px;
   color: #7d8594;
+  vertical-align: middle;
 }
 
 .setting-reset-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  vertical-align: middle;
   width: 13px;
   height: 13px;
-  margin: -1px 0;
+  margin: -1px 0 -1px 3px;
   padding: 0;
   border: none;
   background: transparent;

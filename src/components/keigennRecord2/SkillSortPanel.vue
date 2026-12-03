@@ -95,9 +95,9 @@ function resolveRole(jobEnum: number): Exclude<RoleTab, "all"> {
 }
 
 function getScopeBadge(scope: SkillScope): string {
-  if (scope === "party") return t("keigennRecord.scope.party");
-  if (scope === "other") return t("keigennRecord.scope.other");
-  if (scope === "self") return t("keigennRecord.scope.self");
+  if (scope === "party") return t("keigennRecord.settings.scopePartyShort");
+  if (scope === "other") return t("keigennRecord.settings.scopeOtherShort");
+  if (scope === "self") return t("keigennRecord.settings.scopeSelfShort");
   return t("keigennRecord.settings.scopeSingleBoth");
 }
 

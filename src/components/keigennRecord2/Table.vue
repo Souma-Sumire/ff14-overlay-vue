@@ -47,7 +47,6 @@ const ROW_HEIGHT = 28;
 const HEADER_HEIGHT = 24;
 const OVERSCAN = 4;
 const SCROLL_END_DELAY = 120;
-const NARROW_FIXED_COLS_WIDTH = 38 + 42 + 52 + 32 + 22 + 6;
 const NARROW_MIN_KEIGENNS_WIDTH = 54;
 
 interface VisibleSlot {
@@ -57,10 +56,18 @@ interface VisibleSlot {
   row: RowVO;
 }
 
-function getMaxNarrowActionWidth(width: number): number {
-  return width > 0
-    ? Math.max(40, width - NARROW_FIXED_COLS_WIDTH - NARROW_MIN_KEIGENNS_WIDTH)
-    : 250;
+function getNarrowFixedColWidths(lang: string) {
+  const target = lang === "ja" ? 52 : 42;
+  const amount = lang === "en" || lang === "ja" ? 58 : 52;
+  return {
+    target,
+    amount,
+    total: 38 + target + amount + 32 + 22 + 6,
+  };
+}
+
+function getMaxNarrowActionWidth(width: number, fixedColsWidth: number): number {
+  return width > 0 ? Math.max(40, width - fixedColsWidth - NARROW_MIN_KEIGENNS_WIDTH) : 250;
 }
 
 function loadSavedActionWidth(): number {
@@ -77,7 +84,7 @@ function loadSavedActionWidth(): number {
   return DEFAULT_NARROW_ACTION_WIDTH;
 }
 
-const { t } = useLang();
+const { t, locale } = useLang();
 
 const store = useKeigennRecord2Store();
 const userOptions = store.userOptions;
@@ -102,12 +109,13 @@ const colWidths = computed(() => {
       keigennsMin: 140,
     };
   }
-  const maxNarrowAction = getMaxNarrowActionWidth(tableWidth.value);
+  const narrowCols = getNarrowFixedColWidths(locale.value);
+  const maxNarrowAction = getMaxNarrowActionWidth(tableWidth.value, narrowCols.total);
   return {
     time: 38,
     action: Math.min(actionWidth.value, maxNarrowAction),
-    target: 42,
-    amount: 52,
+    target: narrowCols.target,
+    amount: narrowCols.amount,
     reduction: 32,
     skills: 22,
     keigennsMin: NARROW_MIN_KEIGENNS_WIDTH,
@@ -699,7 +707,9 @@ function handleResizeStart(e: MouseEvent) {
 function handleResizeMove(e: MouseEvent) {
   if (!isResizing.value) return;
   const deltaX = e.clientX - startX;
-  const maxWidth = isWide.value ? 250 : getMaxNarrowActionWidth(tableWidth.value);
+  const maxWidth = isWide.value
+    ? 250
+    : getMaxNarrowActionWidth(tableWidth.value, getNarrowFixedColWidths(locale.value).total);
   const newWidth = Math.max(40, Math.min(maxWidth, startWidth + deltaX));
   actionWidth.value = newWidth;
 }

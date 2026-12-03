@@ -288,29 +288,30 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
 }
 
 .skill-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 5px;
+  align-items: start;
 }
 
 .skill-group-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
+  display: contents;
 }
 
 .skill-scope-tag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 100%;
+  min-width: 18px;
   height: var(--skill-icon-size, 28px);
-  padding-right: 5px;
+  padding: 0 5px 0 0;
+  box-sizing: border-box;
   font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
   color: #a6b0bf;
   border-right: 1px solid rgba(255, 255, 255, 0.16);
-  flex-shrink: 0;
 }
 
 .skill-grid {
