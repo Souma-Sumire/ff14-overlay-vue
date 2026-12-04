@@ -9,7 +9,7 @@ import {
   TopRight,
 } from "@element-plus/icons-vue";
 import { ElButton, ElIcon, ElImage, ElInput, ElMessage } from "element-plus";
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import CommonLanguageSwitcher from "@/components/common/LanguageSwitcher.vue";
 import CommonThemeToggle from "@/components/common/ThemeToggle.vue";
@@ -204,6 +204,14 @@ const filteredItems = computed(() => {
   });
 });
 
+function selectCategory(key: CategoryFilter) {
+  if (activeCategory.value === key) return;
+  activeCategory.value = key;
+  if (typeof window !== "undefined" && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+}
+
 function toggleParams(id: string) {
   expandedParams[id] = !expandedParams[id];
 }
@@ -211,6 +219,9 @@ function toggleParams(id: string) {
 function resetFilters() {
   activeCategory.value = "all";
   searchQuery.value = "";
+  if (typeof window !== "undefined" && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
 }
 
 async function copyItemUrl(item: DisplayMenuItem) {
@@ -222,9 +233,15 @@ async function copyItemUrl(item: DisplayMenuItem) {
       copiedId.value = null;
     }, 2000);
   } catch {
-    ElMessage.error(item.resolvedUrl);
+    ElMessage.error(`${t("startPages.action.copy_url")}: ${item.resolvedUrl}`);
   }
 }
+
+watch(searchQuery, () => {
+  if (typeof window !== "undefined" && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+});
 
 const contactLinks = computed(() => [
   { label: "GitHub", href: "https://github.com/Souma-Sumire" },
@@ -232,7 +249,6 @@ const contactLinks = computed(() => [
   {
     label: t("startPages.contact.qq_group"),
     href: "https://qm.qq.com/q/yOQQhcaITK",
-    title: t("startPages.contact.qq_group_alt"),
   },
   { label: "Discord", href: "https://discord.gg/jGNedugCqG" },
 ]);
@@ -261,7 +277,6 @@ const contactLinks = computed(() => [
             v-for="link in contactLinks"
             :key="link.label"
             :href="link.href"
-            :title="link.title"
             target="_blank"
             rel="noopener noreferrer"
             class="contact-link"
@@ -283,7 +298,7 @@ const contactLinks = computed(() => [
             :aria-selected="activeCategory === tab.key"
             class="tab-btn"
             :class="{ active: activeCategory === tab.key }"
-            @click="activeCategory = tab.key"
+            @click="selectCategory(tab.key)"
           >
             <span>{{ tab.label }}</span>
             <span class="tab-count">{{ tab.count }}</span>
@@ -424,36 +439,90 @@ const contactLinks = computed(() => [
   </div>
 </template>
 
-<style lang="scss" scoped>
-:global(html[data-route="startPages"]),
-:global(html[data-route="startPages"] body) {
+<style lang="scss">
+html[data-route="startPages"],
+html[data-route="startPages"] body {
   margin: 0;
   height: auto;
   min-height: 100%;
   overflow-y: auto;
-  background-color: var(--el-bg-color);
-  color: var(--el-text-color-primary);
+  background-color: #ffffff;
+  color: #000000;
 }
 
+html.dark[data-route="startPages"],
+html.dark[data-route="startPages"] body {
+  background-color: #1c1c1e;
+  color: #ffffff;
+}
+
+html[data-route="startPages"] .start-page {
+  --sp-bg: #ffffff;
+  --sp-bg-hover: #f2f2f7;
+  --sp-btn-primary-bg: rgba(0, 122, 255, 0.15);
+  --sp-btn-primary-bg-hover: rgba(0, 122, 255, 0.22);
+  --sp-btn-primary-border: transparent;
+  --sp-btn-primary-border-hover: transparent;
+  --sp-btn-primary-text: #007aff;
+  --sp-text-primary: #000000;
+  --sp-text-secondary: rgba(60, 60, 67, 0.6);
+  --sp-text-muted: rgba(60, 60, 67, 0.3);
+  --sp-border: rgba(60, 60, 67, 0.18);
+  --sp-border-strong: #c6c6c8;
+  --sp-accent: #007aff;
+  --sp-accent-hover: #0066d6;
+  --sp-success: #34c759;
+  --sp-success-bg: rgba(52, 199, 89, 0.15);
+  --sp-success-border: transparent;
+  --sp-danger: #ff3b30;
+  --sp-danger-bg: rgba(255, 59, 48, 0.15);
+  --sp-danger-border: transparent;
+  --sp-warning: #ff9500;
+  --sp-warning-bg: rgba(255, 149, 0, 0.15);
+  --sp-warning-border: transparent;
+  --el-color-primary: var(--sp-accent);
+}
+
+html.dark[data-route="startPages"] .start-page {
+  --sp-bg: #1c1c1e;
+  --sp-bg-hover: #2c2c2e;
+  --sp-btn-primary-bg: rgba(10, 132, 255, 0.15);
+  --sp-btn-primary-bg-hover: rgba(10, 132, 255, 0.24);
+  --sp-btn-primary-border: transparent;
+  --sp-btn-primary-border-hover: transparent;
+  --sp-btn-primary-text: #0a84ff;
+  --sp-text-primary: #ffffff;
+  --sp-text-secondary: rgba(235, 235, 245, 0.6);
+  --sp-text-muted: rgba(235, 235, 245, 0.3);
+  --sp-border: rgba(84, 84, 88, 0.65);
+  --sp-border-strong: #38383a;
+  --sp-accent: #0a84ff;
+  --sp-accent-hover: #409cff;
+  --sp-success: #30d158;
+  --sp-success-bg: rgba(48, 209, 88, 0.15);
+  --sp-success-border: transparent;
+  --sp-danger: #ff453a;
+  --sp-danger-bg: rgba(255, 69, 58, 0.15);
+  --sp-danger-border: transparent;
+  --sp-warning: #ff9f0a;
+  --sp-warning-bg: rgba(255, 159, 10, 0.15);
+  --sp-warning-border: transparent;
+}
+</style>
+
+<style lang="scss" scoped>
 .start-page {
   min-height: 100vh;
-  background-color: var(--el-bg-color);
-  color: var(--el-text-color-primary);
+  background-color: var(--sp-bg);
+  color: var(--sp-text-primary);
   font-family:
-    "PingFang SC",
-    "Microsoft YaHei",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", sans-serif;
 }
 
 .top-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  background-color: var(--el-bg-color);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  background-color: var(--sp-bg);
+  border-bottom: 1px solid var(--sp-border);
 }
 
 .header-inner {
@@ -480,14 +549,14 @@ const contactLinks = computed(() => [
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--el-text-color-primary);
+  color: var(--sp-text-primary);
   line-height: 1.2;
 }
 
 .brand-sub {
   font-size: 12px;
   font-weight: 500;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-muted);
   letter-spacing: 0.04em;
 }
 
@@ -518,7 +587,7 @@ const contactLinks = computed(() => [
   justify-content: space-between;
   gap: 12px 24px;
   padding: 12px 0 18px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--sp-border);
 }
 
 .contact-links {
@@ -531,7 +600,7 @@ const contactLinks = computed(() => [
 .contact-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
 }
 
 .contact-link {
@@ -540,21 +609,21 @@ const contactLinks = computed(() => [
   gap: 3px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--el-text-color-primary);
+  color: var(--sp-text-primary);
   text-decoration: none;
   transition: color 0.15s ease;
 
   .ext-icon {
     font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    color: var(--sp-text-muted);
     transition: color 0.15s ease;
   }
 
   &:hover {
-    color: var(--el-color-primary);
+    color: var(--sp-accent);
 
     .ext-icon {
-      color: var(--el-color-primary);
+      color: var(--sp-accent);
     }
   }
 }
@@ -562,9 +631,9 @@ const contactLinks = computed(() => [
 .contact-warning {
   margin: 0;
   padding-left: 10px;
-  border-left: 2px solid var(--el-color-warning);
+  border-left: 2px solid var(--sp-warning);
   font-size: 13px;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
   line-height: 1.5;
 }
 
@@ -574,7 +643,7 @@ const contactLinks = computed(() => [
   justify-content: space-between;
   gap: 20px;
   padding-top: 24px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--sp-border);
 }
 
 .category-tabs {
@@ -592,11 +661,13 @@ const contactLinks = computed(() => [
   padding: 0 0 12px;
   border: none;
   background: transparent;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
   font-size: 15px;
   font-weight: 500;
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    transform 0.1s ease;
 
   &::after {
     content: "";
@@ -610,34 +681,38 @@ const contactLinks = computed(() => [
   }
 
   &:hover {
-    color: var(--el-text-color-primary);
+    color: var(--sp-text-primary);
+  }
+
+  &:active {
+    transform: scale(0.98);
   }
 
   &.active {
-    color: var(--el-text-color-primary);
-    font-weight: 600;
+    color: var(--sp-text-primary);
 
     &::after {
-      background-color: var(--el-color-primary);
+      background-color: var(--sp-accent);
     }
 
     .tab-count {
-      color: var(--el-color-primary);
+      color: var(--sp-accent);
     }
   }
 
   &:focus-visible {
-    outline: 2px solid var(--el-color-primary);
+    outline: 2px solid var(--sp-accent);
     outline-offset: 4px;
     border-radius: 2px;
   }
 }
 
 .tab-count {
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--el-text-color-placeholder);
+  color: var(--sp-text-muted);
 }
 
 .search-box {
@@ -656,8 +731,9 @@ const contactLinks = computed(() => [
   align-items: flex-start;
   justify-content: space-between;
   gap: 32px;
-  padding: 20px 8px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  margin: 0 -12px;
+  padding: 20px 12px;
+  border-bottom: 1px solid var(--sp-border);
   transition: background-color 0.15s ease;
 
   &:last-child {
@@ -665,7 +741,7 @@ const contactLinks = computed(() => [
   }
 
   &:hover {
-    background-color: var(--el-fill-color-lighter);
+    background-color: var(--sp-bg-hover);
   }
 }
 
@@ -685,13 +761,14 @@ const contactLinks = computed(() => [
 .tool-title {
   font-size: 16px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  letter-spacing: -0.01em;
+  color: var(--sp-text-primary);
   text-decoration: none;
-  line-height: 1.4;
+  line-height: 1.35;
   transition: color 0.15s ease;
 
   &:hover {
-    color: var(--el-color-primary);
+    color: var(--sp-accent);
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -704,8 +781,8 @@ const contactLinks = computed(() => [
   font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
-  color: var(--el-text-color-secondary);
-  border: 1px solid var(--el-border-color);
+  color: var(--sp-text-secondary);
+  border: 1px solid var(--sp-border-strong);
   border-radius: 4px;
   white-space: nowrap;
 }
@@ -722,21 +799,21 @@ const contactLinks = computed(() => [
   white-space: nowrap;
 
   &.status-new {
-    color: var(--el-color-success);
-    background-color: var(--el-color-success-light-9);
-    border-color: var(--el-color-success-light-7);
+    color: var(--sp-success);
+    background-color: var(--sp-success-bg);
+    border-color: var(--sp-success-border);
   }
 
   &.status-hot {
-    color: var(--el-color-danger);
-    background-color: var(--el-color-danger-light-9);
-    border-color: var(--el-color-danger-light-7);
+    color: var(--sp-danger);
+    background-color: var(--sp-danger-bg);
+    border-color: var(--sp-danger-border);
   }
 
   &.status-recommended {
-    color: var(--el-color-warning-dark-2);
-    background-color: var(--el-color-warning-light-9);
-    border-color: var(--el-color-warning-light-7);
+    color: var(--sp-warning);
+    background-color: var(--sp-warning-bg);
+    border-color: var(--sp-warning-border);
   }
 }
 
@@ -744,12 +821,12 @@ const contactLinks = computed(() => [
   margin-top: 8px;
   font-size: 14px;
   line-height: 1.65;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
 
   :deep(a) {
-    color: var(--el-color-primary);
+    color: var(--sp-accent);
     text-decoration: none;
     font-weight: 500;
 
@@ -771,18 +848,23 @@ const contactLinks = computed(() => [
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--el-text-color-regular);
-  background-color: var(--el-bg-color);
-  border: 1px solid var(--el-border-color);
+  color: var(--sp-text-secondary);
+  background-color: var(--sp-bg);
+  border: 1px solid var(--sp-border-strong);
   border-radius: 4px;
   cursor: pointer;
   transition:
     border-color 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    transform 0.1s ease;
 
   &:hover {
-    border-color: var(--el-color-primary);
-    color: var(--el-color-primary);
+    border-color: var(--sp-accent);
+    color: var(--sp-accent);
+  }
+
+  &:active {
+    transform: scale(0.98);
   }
 
   .toggle-arrow {
@@ -790,17 +872,16 @@ const contactLinks = computed(() => [
   }
 
   .params-count {
+    font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-variant-numeric: tabular-nums;
-    color: var(--el-text-color-placeholder);
+    color: var(--sp-text-muted);
   }
 }
 
 .params-panel {
   margin-top: 10px;
-  padding: 12px 14px;
-  background-color: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--sp-border-strong);
 }
 
 .params-list {
@@ -820,29 +901,25 @@ const contactLinks = computed(() => [
 
 .param-key {
   flex-shrink: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   font-weight: 600;
-  color: var(--el-color-primary);
-  background-color: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 3px;
-  padding: 0 6px;
+  color: var(--sp-accent);
 }
 
 .param-desc {
   margin: 0;
-  color: var(--el-text-color-regular);
+  color: var(--sp-text-secondary);
   word-break: break-word;
 }
 
 .params-extra {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--sp-border);
   font-size: 13px;
   line-height: 1.6;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
   white-space: pre-wrap;
 }
 
@@ -899,32 +976,46 @@ const contactLinks = computed(() => [
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    transform 0.1s ease;
+
+  &:active {
+    transform: scale(0.98);
+  }
 
   &.primary {
-    color: var(--el-color-primary);
-    background-color: var(--el-bg-color);
-    border: 1px solid var(--el-color-primary-light-5);
+    font-weight: 600;
+    color: var(--sp-btn-primary-text);
+    background-color: var(--sp-btn-primary-bg);
+    border: 1px solid var(--sp-btn-primary-border);
 
     &:hover {
-      color: var(--el-color-white);
-      background-color: var(--el-color-primary);
-      border-color: var(--el-color-primary);
+      background-color: var(--sp-btn-primary-bg-hover);
+      border-color: var(--sp-btn-primary-border-hover);
     }
   }
 }
 
 .copy-btn {
   width: 100%;
+  min-width: 96px;
   height: 30px;
   margin-left: 0 !important;
   padding: 0 8px;
   font-size: 12px;
   border-radius: 4px;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+
+  &:active {
+    transform: scale(0.98);
+  }
 
   &.copied {
-    color: var(--el-color-success);
-    border-color: var(--el-color-success);
+    color: var(--sp-success);
+    border-color: var(--sp-success);
   }
 }
 
@@ -941,7 +1032,7 @@ const contactLinks = computed(() => [
 .empty-text {
   margin: 0 0 16px;
   font-size: 15px;
-  color: var(--el-text-color-secondary);
+  color: var(--sp-text-secondary);
 }
 
 @media (max-width: 860px) {
@@ -967,6 +1058,7 @@ const contactLinks = computed(() => [
   .tool-row {
     flex-direction: column;
     gap: 14px;
+    margin: 0;
     padding: 18px 0;
   }
 
@@ -993,6 +1085,7 @@ const contactLinks = computed(() => [
 
   .copy-btn {
     width: auto;
+    min-width: 96px;
   }
 }
 </style>
