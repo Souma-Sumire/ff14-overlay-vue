@@ -92,3 +92,14 @@ vp run submodule && vp run generate && vp build
 
 大部分页面，可以通过 dev 参数来进入测试模式。例如：
 `http://localhost:3000/ff14-overlay-vue/#/keySkillTimer?dev=1`
+
+## Star 趋势
+
+<a href="https://www.star-history.com/#Souma-Sumire/ff14-overlay-vue&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date" />
+  </picture>
+</a>
+

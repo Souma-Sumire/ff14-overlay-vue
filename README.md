@@ -84,3 +84,14 @@ vp run submodule && vp run generate && vp build
 
 Most pages can be tested by adding `dev` parameter. Example:
 `http://localhost:3000/ff14-overlay-vue/#/keySkillTimer?dev=1`
+
+## Star History
+
+<a href="https://www.star-history.com/#Souma-Sumire/ff14-overlay-vue&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date" />
+  </picture>
+</a>
+
