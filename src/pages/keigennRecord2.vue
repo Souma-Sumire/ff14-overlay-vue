@@ -2872,6 +2872,7 @@ main {
   justify-content: center;
   height: 24px;
   padding: 0 9px;
+  font-family: inherit;
   font-size: 12px;
   line-height: 1;
   color: #c5ccd6;
@@ -3274,7 +3275,7 @@ main {
 
 .settings-panel {
   width: 100%;
-  max-width: 344px;
+  max-width: 376px;
   max-height: calc(100vh - 16px);
   display: flex;
   flex-direction: column;
@@ -3298,6 +3299,8 @@ main {
 }
 
 .settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 10px 10px 10px 14px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -3335,6 +3338,7 @@ main {
 
 .setting-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px 10px;
@@ -3439,7 +3443,6 @@ main {
 .icon-type-btn {
   height: 22px;
   padding: 0 7px;
-  font-size: 11px;
 }
 
 .col-limit-group {
@@ -3596,6 +3599,7 @@ main {
 }
 
 .settings-footer {
+  flex-shrink: 0;
   padding: 9px 14px;
   background: rgba(0, 0, 0, 0.18);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
