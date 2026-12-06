@@ -74,6 +74,7 @@ export interface TimelineDisplayOptions {
   showBossTimeline: boolean;
   verticalPlayerSide?: TimelineHorizontalSide;
   verticalBossSide?: TimelineHorizontalSide;
+  fontFamily?: string;
 }
 
 export type ListDisplayOptions = Omit<

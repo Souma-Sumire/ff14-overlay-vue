@@ -33,6 +33,7 @@ const props = withDefaults(
       showBossTimeline: false,
       verticalPlayerSide: "left",
       verticalBossSide: "right",
+      fontFamily: "",
     }),
   },
 );
@@ -128,7 +129,7 @@ function formatTimelineTime(line: ITimelineLine): string {
   return remaining.toFixed(1);
 }
 
-const VERTICAL_TRACK_HEIGHT = 440;
+const VERTICAL_TRACK_HEIGHT = 480;
 
 const verticalMetrics = computed(() => {
   const rawFont = Number(props.showStyle["--font-size"] ?? 16);
@@ -366,7 +367,17 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
   result.sort((a, b) => a.index - b.index);
   return result;
 });
-const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
+const customFontFamily = computed(() => {
+  const family = props.displayOptions?.fontFamily?.trim();
+  if (!family) return undefined;
+  const quoted = family.includes(",") || /^["']/.test(family) ? family : `"${family}"`;
+  return `${quoted}, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif`;
+});
+
+const rootShowStyle = computed<CSSProperties>(() => ({
+  ...props.showStyle,
+  ...(customFontFamily.value ? { "--timeline-font-family": customFontFamily.value } : {}),
+}));
 </script>
 
 <template>
@@ -411,7 +422,7 @@ const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
       <div :ref="(el) => setVerticalContentRef(item.index, el)" class="v-content">
         <div class="v-fragments">
           <template v-for="(fragment, fIdx) in item.fragments" :key="fIdx">
-            <template v-if="fragment.type === 'action'">
+            <span v-if="fragment.type === 'action'" class="v-action-chip">
               <div class="v-skill-icon">
                 <img
                   :src="getSkillImage(fragment.content)"
@@ -420,7 +431,7 @@ const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
                 />
               </div>
               <span v-if="fragment.repeat" class="v-action-text">{{ fragment.content }}</span>
-            </template>
+            </span>
             <span v-else class="v-action-text">{{ fragment.content }}</span>
           </template>
         </div>
@@ -455,7 +466,7 @@ const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
       <section>
         <span class="action-container">
           <template v-for="(fragment, fIdx) in fragments" :key="fIdx">
-            <template v-if="fragment.type === 'action'">
+            <span v-if="fragment.type === 'action'" class="action-chip">
               <div class="skill_icon">
                 <img
                   :src="getSkillImage(fragment.content)"
@@ -464,7 +475,7 @@ const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
                 />
               </div>
               <span v-if="fragment.repeat" class="action-text">{{ fragment.content }}</span>
-            </template>
+            </span>
             <span v-else class="action-text">{{ fragment.content }}</span>
           </template>
         </span>
@@ -505,7 +516,7 @@ $trasDuration: 1;
     0 1px 1px #000,
     1px 0 1px #000,
     0 -1px 1px #000;
-  font-family: "Microsoft Yahei UI";
+  font-family: var(--timeline-font-family, "Microsoft Yahei UI");
   margin: 0em;
   padding: 0em 0.5em;
   li {
@@ -556,7 +567,7 @@ $trasDuration: 1;
       }
     }
     &.upcoming {
-      font-family: "SmartisanHei", "微软雅黑";
+      font-family: var(--timeline-font-family, "SmartisanHei", "微软雅黑");
       opacity: 1;
       font-weight: bold;
       transition-property: all;
@@ -634,6 +645,17 @@ $trasDuration: 1;
             padding-left: 6px;
           }
         }
+        .action-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          flex-shrink: 0;
+          white-space: nowrap;
+
+          .action-text {
+            white-space: nowrap;
+          }
+        }
         .skill_icon {
           position: relative;
           flex-shrink: 0;
@@ -672,13 +694,15 @@ $trasDuration: 1;
   zoom: var(--timeline-zoom, 1);
   width: calc(1px * var(--timeline-width, $timelineWitdh));
   min-width: 160px;
-  font-family:
+  font-family: var(
+    --timeline-font-family,
     "Microsoft YaHei UI",
     "Microsoft YaHei",
     "PingFang SC",
     system-ui,
     -apple-system,
-    sans-serif;
+    sans-serif
+  );
   color: #ffffff;
   overflow: hidden;
   user-select: none;
@@ -892,6 +916,19 @@ $trasDuration: 1;
     align-items: center;
     justify-content: flex-end;
     gap: 2px 4px;
+  }
+
+  .v-action-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    max-width: 100%;
+
+    .v-action-text {
+      white-space: nowrap;
+    }
   }
 
   .v-action-text {

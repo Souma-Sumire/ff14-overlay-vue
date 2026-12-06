@@ -52,6 +52,7 @@ export const defaultViewSettings: TimelineViewSettingsMap = {
       playerTimeFormat: "seconds",
       bossTimeFormat: "seconds",
       showBossTimeline: false,
+      fontFamily: "",
     },
   },
   vertical: {
@@ -77,6 +78,7 @@ export const defaultViewSettings: TimelineViewSettingsMap = {
       showBossTimeline: false,
       verticalPlayerSide: "left",
       verticalBossSide: "right",
+      fontFamily: "",
     },
   },
 };
