@@ -94,7 +94,7 @@ function getSkillImage(name: string): string {
 }
 
 function isBossLine(line: ITimelineLine): boolean {
-  return Boolean(line.sync);
+  return Boolean(line.isBoss || line.sync);
 }
 
 function isLineVisible(line: ITimelineLine): boolean {

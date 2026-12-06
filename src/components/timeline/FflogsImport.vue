@@ -399,7 +399,7 @@ function handeleFFlogsQueryResultFriendiesListFilter() {
           (type === "cast" && !window) ||
           fflogsQueryConfig.battleSyncedIDs.includes(actionId)
         ) {
-          return `# ${timeText} "${actionName}"`;
+          return `# ${timeText} "${actionName}" boss`;
         }
 
         const source = fflogsQueryConfig.enemies.find((e) => e.id === sourceID);
@@ -765,7 +765,7 @@ function clearEnemySkills() {
               </el-option>
             </el-select>
           </el-form-item>
-          <el-form-item label="添加 TTS 语法">
+          <el-form-item label="添加 TTS 语法" class="tts-switch-item">
             <el-switch v-model="addTTS" />
           </el-form-item>
         </el-form>
@@ -871,6 +871,19 @@ function clearEnemySkills() {
   :deep(.el-form-item__label) {
     width: 100%;
     padding-right: 0;
+  }
+}
+
+.tts-switch-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+
+  :deep(.el-form-item__label) {
+    width: auto;
+    margin-bottom: 0;
+    line-height: 32px;
   }
 }
 

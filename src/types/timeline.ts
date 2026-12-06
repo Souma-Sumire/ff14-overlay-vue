@@ -33,6 +33,7 @@ export interface ITimelineLine {
    */
   battleOnce?: boolean;
   syncAlready?: boolean;
+  isBoss?: boolean;
   show: boolean;
   windowBefore: number;
   windowAfter: number;

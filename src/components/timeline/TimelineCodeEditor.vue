@@ -84,7 +84,7 @@ interface TimelineStreamState {
   inBrace: boolean;
 }
 
-const timelineKeywords = new Set(["tts", "window", "jump", "once", "sync"]);
+const timelineKeywords = new Set(["tts", "window", "jump", "once", "sync", "boss"]);
 const cactbotEventTypes = new Set(SUPPORTED_CACTBOT_EVENT_TYPES);
 
 const timelineLanguage = StreamLanguage.define<TimelineStreamState>({
@@ -281,6 +281,12 @@ const keywordCompletions: Completion[] = [
   {
     label: "once",
     detail: "全场战斗仅匹配一次",
+    type: "keyword",
+    boost: 8,
+  },
+  {
+    label: "boss",
+    detail: "标记为 Boss 技能（无需 sync）",
     type: "keyword",
     boost: 8,
   },
@@ -540,7 +546,7 @@ function validateTailClauses(tailPart: string, tailOffset: number, diagnostics: 
     while (idx < len && !/[\s{}]/.test(tailPart[idx]!)) idx++;
     const token = tailPart.slice(tokenStart, idx);
 
-    if (token === "once") {
+    if (token === "once" || token === "boss") {
       continue;
     }
 
@@ -703,7 +709,7 @@ function validateTailClauses(tailPart: string, tailOffset: number, diagnostics: 
       severity: "error",
       message: followedByBrace
         ? `未知的事件类型「${token}」（常用如 StartsUsing、Ability）`
-        : `未知的关键字「${token}」（可用：tts、window、jump、once、sync 或事件类型）`,
+        : `未知的关键字「${token}」（可用：tts、window、jump、once、sync、boss 或事件类型）`,
     });
   }
 }

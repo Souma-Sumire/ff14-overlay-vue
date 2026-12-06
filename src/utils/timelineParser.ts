@@ -17,7 +17,71 @@ const REGEX_METHOD_ALIAS: Record<string, keyof typeof Regexes> = {
   RemovedCombatant: "removingCombatant",
 };
 
-const LINE_PATTERN = /^\s*(?<time>[-:：\d.]+)\s+(?<action>["'“”][^"'“”]*["'“”]).*$/;
+const LINE_PATTERN = /^\s*(?<time>[-:：\d.]+)\s+(?<action>["'“”][^"'“”]*["'“”])(?<tail>.*)$/;
+
+function hasBossKeyword(tail: string): boolean {
+  let i = 0;
+  const len = tail.length;
+  while (i < len) {
+    const ch = tail[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "#") break;
+    if (ch === '"' || ch === "'" || ch === "“") {
+      const close = ch === "“" ? "”" : ch;
+      i++;
+      while (i < len) {
+        if (tail[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (tail[i] === close) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "/") {
+      i++;
+      while (i < len) {
+        if (tail[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (tail[i] === "/") {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "{") {
+      let depth = 1;
+      i++;
+      while (i < len && depth > 0) {
+        if (tail[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (tail[i] === "{") depth++;
+        else if (tail[i] === "}") depth--;
+        i++;
+      }
+      continue;
+    }
+    const start = i;
+    while (i < len && !/[\s{}#]/.test(tail[i]!)) i++;
+    if (tail.slice(start, i) === "boss") {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function parseTime(time: string): number {
   const timeFormatType = time.match(/^(?<negative>-)?(?<mm>\d+):(?<ss>\d+(?:\.\d*)?)$/);
@@ -123,6 +187,8 @@ export async function parseTimelineWithErrors(
       }
     }
 
+    const isBoss = hasBossKeyword(match.groups?.tail ?? "") || Boolean(sync);
+
     total.push({
       time: parseTime(match.groups?.time ?? "0"),
       action: match.groups?.action || "",
@@ -130,7 +196,8 @@ export async function parseTimelineWithErrors(
       sync,
       syncOnce: onceSync,
       syncAlready: false,
-      show: !sync,
+      isBoss,
+      show: !isBoss,
       windowBefore: Number.parseFloat(windowBefore || windowAfter || "2.5"),
       windowAfter: Number.parseFloat(windowAfter || windowBefore || "2.5"),
       jump: jump ? Number.parseFloat(jump) : undefined,

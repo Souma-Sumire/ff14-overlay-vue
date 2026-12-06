@@ -225,10 +225,10 @@ const testTimeline = ref<ITimelineLine[]>([
   {
     time: 15,
     action: "boss全屏AOE",
-    sync: /demo-boss-aoe/,
+    isBoss: true,
     show: false,
-    windowBefore: 2.5,
-    windowAfter: 2.5,
+    windowBefore: 0,
+    windowAfter: 0,
     alertAlready: false,
   },
   {
