@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed } from "vue";
+import { computed, type CSSProperties } from "vue";
 import type {
   ITimelineLine,
   ShowStyle,
@@ -301,6 +301,7 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
   result.sort((a, b) => a.index - b.index);
   return result;
 });
+const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
 </script>
 
 <template>
@@ -309,7 +310,7 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
     class="vertical-timeline"
     :class="verticalSides.trackLayout"
     :style="[
-      showStyle,
+      rootShowStyle,
       {
         height: `${VERTICAL_TRACK_HEIGHT}px`,
         '--v-font-size': `${verticalMetrics.fontSize}px`,
@@ -361,7 +362,7 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
       <div class="v-badge">{{ item.countdownText }}</div>
     </div>
   </div>
-  <ul v-else-if="renderedLines.length" class="loadedTimelines" :style="showStyle">
+  <ul v-else-if="renderedLines.length" class="loadedTimelines" :style="rootShowStyle">
     <li
       v-for="({ line: item, fragments }, index) in renderedLines"
       v-show="
@@ -562,6 +563,7 @@ $trasDuration: 1;
           display: -webkit-box;
           -webkit-box-orient: vertical;
           -webkit-line-clamp: 2;
+          line-clamp: 2;
           &:first-child {
             padding-left: 6px;
           }
