@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "tsc": "vue-tsc --noEmit | grep -v 'cactbot/'",
+    "tsc": "vp lint --type-aware --type-check",
     "build": "vp run submodule && vp run generate && vp build",
     "deploy": "jiti scripts/deploy.ts",
     "build:deploy": "vp run build && vp run deploy",
@@ -18,9 +18,8 @@
     "submodule": "git submodule update --init --recursive --remote && jiti scripts/patch.ts",
     "generate": "jiti scripts/all.ts && vp fmt src/resources/generated",
     "generate:blacksmith-skills": "node scripts/generateBlacksmithSkills.cjs",
-    "readme:gen": "jiti scripts/genReadmeMenu.ts",
-    "readme": "vp run readme:gen && vp fmt README.md README.zh-CN.md README.ja.md README.zh-TW.md",
-    "readme:check": "vp run readme && git diff --exit-code"
+    "readme": "jiti scripts/genReadmeMenu.ts",
+    "readme:check": "vp run readme && git diff --exit-code -- README.md README.zh-CN.md README.ja.md README.zh-TW.md"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -335,3 +336,9 @@ for (const target of TARGETS) {
     `--- ${target.file} (${target.lang}): 悬浮窗 ${overlays.length} 项，网页工具 ${tools.length} 项，补丁与脚本 ${target.external ? external.length : 0} 项`,
   );
 }
+
+const files = TARGETS.map((target) => target.file).join(" ");
+execSync(`vp fmt ${files}`, {
+  cwd: rootDir,
+  stdio: "inherit",
+});

@@ -102,4 +102,3 @@ vp run submodule && vp run generate && vp build
     <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Souma-Sumire/ff14-overlay-vue&type=Date" />
   </picture>
 </a>
-
