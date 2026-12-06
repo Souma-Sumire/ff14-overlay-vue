@@ -2333,7 +2333,7 @@ init();
 .timeline-code-editor-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: clamp(340px, 54vh, 500px);
+  min-height: clamp(340px, calc(100vh - 424px), 1200px);
   min-width: 0;
 
   :deep(.timeline-code-editor) {
@@ -2347,12 +2347,14 @@ init();
   min-width: 160px;
   max-width: none;
   height: fit-content;
+  max-height: clamp(340px, calc(100vh - 424px), 1200px);
   padding: 10px;
   box-sizing: border-box;
   background-color: var(--el-fill-color-light);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 4px;
-  overflow: visible;
+  overflow-x: hidden;
+  overflow-y: auto;
 
   &.is-vertical {
     > * {
@@ -2447,9 +2449,7 @@ init();
 
   .preview-canvas {
     max-width: 100%;
-    height: fit-content;
     overflow-x: auto;
-    overflow-y: visible;
   }
 }
 </style>
