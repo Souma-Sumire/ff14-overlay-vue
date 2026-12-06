@@ -3,11 +3,12 @@ import type {
   ITimelineLine,
   ShowStyleKey,
   TimelineConfigKey,
+  TimelineDisplayOptions,
   TimelineViewMode,
   TimelineViewSettingsMap,
 } from "@/types/timeline";
 import { Refresh, RefreshLeft } from "@element-plus/icons-vue";
-import { ElButton, ElDialog, ElForm, ElIcon, ElSlider } from "element-plus";
+import { ElButton, ElDialog, ElForm, ElIcon, ElOption, ElSelect, ElSlider } from "element-plus";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useTimelineStore } from "@/store/timeline";
@@ -74,6 +75,10 @@ function isStyleModified(key: ShowStyleKey) {
   return timelineStore.showStyle[key] !== currentDefaults.value.showStyle[key];
 }
 
+function isDisplayOptionModified<K extends keyof TimelineDisplayOptions>(key: K) {
+  return timelineStore.displayOptions[key] !== currentDefaults.value.displayOptions[key];
+}
+
 function resetConfigField(key: TimelineConfigKey) {
   const defaultValue = currentDefaults.value.configValues[key];
   if (defaultValue !== undefined) {
@@ -86,6 +91,87 @@ function resetStyleField(key: ShowStyleKey) {
   if (defaultValue !== undefined) {
     timelineStore.showStyle[key] = defaultValue;
   }
+}
+
+const DEFAULT_FONT_CANDIDATES = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC"];
+
+function detectDefaultFontFamily(): string {
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const sample = "mmmmmmmmmmlli默认字体测试";
+      ctx.font = "16px sans-serif";
+      const baseWidth = ctx.measureText(sample).width;
+      for (const candidate of DEFAULT_FONT_CANDIDATES) {
+        ctx.font = `16px "${candidate}", sans-serif`;
+        if (ctx.measureText(sample).width !== baseWidth) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return "Microsoft YaHei UI";
+}
+
+const defaultEffectiveFont = detectDefaultFontFamily();
+const defaultFontLabel = `默认 (${defaultEffectiveFont})`;
+
+type LocalFontData = { family: string };
+type WindowWithLocalFonts = Window & {
+  queryLocalFonts?: () => Promise<LocalFontData[]>;
+};
+
+const supportsLocalFontQuery =
+  typeof window !== "undefined" &&
+  typeof (window as WindowWithLocalFonts).queryLocalFonts === "function";
+const loadedLocalFonts = ref<string[]>([]);
+const hasLoadedLocalFonts = ref(false);
+const isLoadingLocalFonts = ref(false);
+
+const selectedFontFamily = computed({
+  get: () => timelineStore.displayOptions.fontFamily ?? "",
+  set: (value: string | undefined) => {
+    timelineStore.displayOptions.fontFamily = (value ?? "").trim();
+  },
+});
+
+const fontFamilyOptions = computed(() => {
+  const seen = new Set<string>();
+  const current = selectedFontFamily.value;
+  if (current) seen.add(current);
+  for (const name of loadedLocalFonts.value) {
+    if (name) seen.add(name);
+  }
+  return Array.from(seen).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+});
+
+async function loadLocalFonts() {
+  const queryLocalFonts = (window as WindowWithLocalFonts).queryLocalFonts;
+  if (!queryLocalFonts || isLoadingLocalFonts.value || hasLoadedLocalFonts.value) return;
+  isLoadingLocalFonts.value = true;
+  try {
+    const fonts = await queryLocalFonts();
+    const families = Array.from(
+      new Set(fonts.map((item) => item.family?.trim()).filter((v): v is string => Boolean(v))),
+    ).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+    loadedLocalFonts.value = families;
+    hasLoadedLocalFonts.value = true;
+  } catch {
+    ElMessage.warning("未能获取本机字体权限，可直接输入字体名称");
+  } finally {
+    isLoadingLocalFonts.value = false;
+  }
+}
+
+function handleFontDropdownVisibleChange(visible: boolean) {
+  if (visible && supportsLocalFontQuery && !hasLoadedLocalFonts.value) {
+    void loadLocalFonts();
+  }
+}
+
+function resetFontFamily() {
+  timelineStore.displayOptions.fontFamily = "";
 }
 
 function resetAll() {
@@ -285,7 +371,7 @@ const testTimeline = ref<ITimelineLine[]>([
     :close-on-click-modal="false"
     :close-on-press-escape="true"
     class="timeline-settings-dialog"
-    width="min(920px, 94vw)"
+    width="fit-content"
     :append-to-body="true"
     :draggable="true"
     destroy-on-close
@@ -305,7 +391,11 @@ const testTimeline = ref<ITimelineLine[]>([
             <h3 class="section-header">视图模式</h3>
             <div class="slider-item view-mode-item">
               <div class="slider-label">
-                <span class="label-name">显示方式</span>
+                <span class="label-name">
+                  显示方式<span v-if="timelineStore.viewMode !== 'list'" class="modified-mark"
+                    >*</span
+                  >
+                </span>
                 <div class="view-mode-group" role="group" aria-label="视图模式">
                   <button
                     type="button"
@@ -331,7 +421,13 @@ const testTimeline = ref<ITimelineLine[]>([
             <div class="sub-options">
               <div class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">时间显示</span>
+                  <span class="label-name">
+                    时间显示<span
+                      v-if="isDisplayOptionModified('playerTimeDisplayMode')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="玩家时间显示">
                     <button
                       type="button"
@@ -358,7 +454,13 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <div class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">时间格式</span>
+                  <span class="label-name">
+                    时间格式<span
+                      v-if="isDisplayOptionModified('playerTimeFormat')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="玩家技能时间格式">
                     <button
                       type="button"
@@ -383,7 +485,13 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <div v-if="timelineStore.viewMode === 'vertical'" class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">显示侧</span>
+                  <span class="label-name">
+                    显示侧<span
+                      v-if="isDisplayOptionModified('verticalPlayerSide')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="玩家技能侧">
                     <button
                       type="button"
@@ -412,7 +520,13 @@ const testTimeline = ref<ITimelineLine[]>([
 
             <div class="slider-item view-mode-item">
               <div class="slider-label">
-                <span class="label-name">BOSS时间轴</span>
+                <span class="label-name">
+                  BOSS时间轴<span
+                    v-if="isDisplayOptionModified('showBossTimeline')"
+                    class="modified-mark"
+                    >*</span
+                  >
+                </span>
                 <div class="view-mode-group" role="group" aria-label="BOSS时间轴">
                   <button
                     type="button"
@@ -436,7 +550,13 @@ const testTimeline = ref<ITimelineLine[]>([
             <div v-if="timelineStore.displayOptions.showBossTimeline" class="sub-options">
               <div class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">时间显示</span>
+                  <span class="label-name">
+                    时间显示<span
+                      v-if="isDisplayOptionModified('bossTimeDisplayMode')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="BOSS时间显示">
                     <button
                       type="button"
@@ -463,7 +583,13 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <div class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">时间格式</span>
+                  <span class="label-name">
+                    时间格式<span
+                      v-if="isDisplayOptionModified('bossTimeFormat')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="BOSS时间轴时间格式">
                     <button
                       type="button"
@@ -486,7 +612,13 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <div v-if="timelineStore.viewMode === 'vertical'" class="slider-item view-mode-item">
                 <div class="slider-label">
-                  <span class="label-name">显示侧</span>
+                  <span class="label-name">
+                    显示侧<span
+                      v-if="isDisplayOptionModified('verticalBossSide')"
+                      class="modified-mark"
+                      >*</span
+                    >
+                  </span>
                   <div class="view-mode-group" role="group" aria-label="BOSS时间轴侧">
                     <button
                       type="button"
@@ -514,7 +646,10 @@ const testTimeline = ref<ITimelineLine[]>([
             <h3 class="section-header">核心参数</h3>
             <div v-for="key in visibleConfigKeys" :key="key" class="slider-item">
               <div class="slider-label">
-                <span class="label-name">{{ TIMELINE_CONFIG_META[key].label }}</span>
+                <span class="label-name">
+                  {{ TIMELINE_CONFIG_META[key].label
+                  }}<span v-if="isConfigModified(key)" class="modified-mark">*</span>
+                </span>
                 <div class="label-actions">
                   <span class="default-hint">默认 {{ currentDefaults.configValues[key] }}</span>
                   <el-button
@@ -542,9 +677,52 @@ const testTimeline = ref<ITimelineLine[]>([
 
           <section class="section-container">
             <h3 class="section-header">视觉样式</h3>
+            <div class="slider-item font-family-item">
+              <div class="slider-label">
+                <span class="label-name">
+                  字体<span v-if="Boolean(selectedFontFamily)" class="modified-mark">*</span>
+                </span>
+                <div class="label-actions">
+                  <span class="default-hint">默认</span>
+                  <el-button
+                    size="small"
+                    :icon="RefreshLeft"
+                    :disabled="!selectedFontFamily"
+                    aria-label="重置字体"
+                    class="reset-field-btn"
+                    @click="resetFontFamily"
+                  />
+                </div>
+              </div>
+              <el-select
+                v-model="selectedFontFamily"
+                size="small"
+                filterable
+                allow-create
+                default-first-option
+                :loading="isLoadingLocalFonts"
+                loading-text="请在浏览器弹窗中允许读取本机字体"
+                :placeholder="defaultFontLabel"
+                class="font-select"
+                @visible-change="handleFontDropdownVisibleChange"
+              >
+                <el-option :label="defaultFontLabel" value="" />
+                <el-option
+                  v-for="family in fontFamilyOptions"
+                  :key="family"
+                  :label="family"
+                  :value="family"
+                >
+                  <span :style="{ fontFamily: family }">{{ family }}</span>
+                </el-option>
+              </el-select>
+            </div>
             <div v-for="key in visibleStyleKeys" :key="key" class="slider-item">
               <div class="slider-label">
-                <span class="label-name">{{ SHOW_STYLE_META[key].label }}</span>
+                <span class="label-name">
+                  {{ SHOW_STYLE_META[key].label
+                  }}<span v-if="isStyleModified(key)" class="modified-mark">*</span>
+                </span>
                 <div class="label-actions">
                   <span class="default-hint">默认 {{ currentDefaults.showStyle[key] }}</span>
                   <el-button
@@ -643,6 +821,9 @@ const testTimeline = ref<ITimelineLine[]>([
 
 <style lang="scss" scoped>
 .timeline-settings-dialog {
+  min-width: min(920px, 96vw);
+  max-width: 96vw;
+
   :deep(.el-dialog__header) {
     margin-right: 0;
     padding: 14px 20px;
@@ -675,7 +856,7 @@ const testTimeline = ref<ITimelineLine[]>([
   display: flex;
   gap: 24px;
   align-items: stretch;
-  height: min(660px, 74vh);
+  min-height: min(640px, 72vh);
 }
 
 .section-container {
@@ -698,6 +879,7 @@ const testTimeline = ref<ITimelineLine[]>([
 .form-side {
   width: 380px;
   flex-shrink: 0;
+  max-height: min(660px, 74vh);
   overflow-y: auto;
   padding-right: 12px;
   border-right: 1px solid var(--el-border-color-lighter);
@@ -720,6 +902,12 @@ const testTimeline = ref<ITimelineLine[]>([
 
       .label-name {
         font-weight: 500;
+
+        .modified-mark {
+          color: var(--el-color-warning);
+          margin-left: 2px;
+          font-weight: 700;
+        }
       }
 
       .label-actions {
@@ -747,6 +935,14 @@ const testTimeline = ref<ITimelineLine[]>([
 
     .slider-label {
       margin-bottom: 0;
+    }
+  }
+
+  .font-family-item {
+    margin-bottom: 10px;
+
+    .font-select {
+      width: 100%;
     }
   }
 
@@ -858,11 +1054,10 @@ const testTimeline = ref<ITimelineLine[]>([
 }
 
 .preview-side {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 260px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 
   .preview-top {
     display: flex;
@@ -947,12 +1142,16 @@ const testTimeline = ref<ITimelineLine[]>([
 
   .preview-box {
     flex: 1;
-    min-height: 0;
+    width: fit-content;
+    min-width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     background-color: var(--el-fill-color-light);
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 6px;
     padding: 16px;
-    overflow: auto;
+    overflow-x: auto;
+    overflow-y: visible;
 
     .inner-preview {
       width: fit-content;
@@ -981,6 +1180,7 @@ const testTimeline = ref<ITimelineLine[]>([
 
   .form-side {
     width: 100%;
+    max-height: none;
     border-right: none;
     padding-right: 0;
     overflow-y: visible;
