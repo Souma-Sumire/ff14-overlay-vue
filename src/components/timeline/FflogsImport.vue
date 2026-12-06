@@ -21,6 +21,7 @@ import { getIconSrcByPath, handleImgError } from "@/utils/xivapi";
 import { onMounted, reactive, ref } from "vue";
 import {
   ElButton,
+  ElCheckbox,
   ElForm,
   ElFormItem,
   ElIcon,
@@ -82,6 +83,7 @@ const urlRe = /(?<=^|\/)(?<code>(?:a:)?\w{16,})[#?]fight=(?<fight>\d+|last)/;
 const queryText = ref(QueryTextEnum.query);
 const inputUrl = ref("");
 const addTTS = ref(false);
+const commentBossSkills = ref(false);
 const isLoading = ref(false);
 const currentStep = ref(0);
 const confirmEnabled = ref(false);
@@ -399,7 +401,7 @@ function handeleFFlogsQueryResultFriendiesListFilter() {
           (type === "cast" && !window) ||
           fflogsQueryConfig.battleSyncedIDs.includes(actionId)
         ) {
-          return `# ${timeText} "${actionName}" boss`;
+          return `${commentBossSkills.value ? "# " : ""}${timeText} "${actionName}" boss`;
         }
 
         const source = fflogsQueryConfig.enemies.find((e) => e.id === sourceID);
@@ -765,9 +767,14 @@ function clearEnemySkills() {
               </el-option>
             </el-select>
           </el-form-item>
-          <el-form-item label="添加 TTS 语法" class="tts-switch-item">
-            <el-switch v-model="addTTS" />
-          </el-form-item>
+          <div class="filter-options-row">
+            <el-form-item label="添加 TTS 语法" class="tts-switch-item">
+              <el-switch v-model="addTTS" />
+            </el-form-item>
+            <el-form-item class="tts-switch-item">
+              <el-checkbox v-model="commentBossSkills">注释boss技能行</el-checkbox>
+            </el-form-item>
+          </div>
         </el-form>
         <div class="step-actions">
           <el-button @click="currentStep--">上一步</el-button>
@@ -872,6 +879,13 @@ function clearEnemySkills() {
     width: 100%;
     padding-right: 0;
   }
+}
+
+.filter-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
 }
 
 .tts-switch-item {
