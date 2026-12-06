@@ -2421,35 +2421,4 @@ init();
   font-variant-numeric: tabular-nums;
   color: var(--el-text-color-secondary);
 }
-
-@media (max-width: 900px) {
-  .page-shell {
-    padding: 16px 16px 36px;
-  }
-
-  .meta-name,
-  .meta-source,
-  .meta-zone,
-  .meta-zone-with-phase,
-  .meta-phase,
-  .meta-jobs,
-  .meta-jobs-with-phase {
-    grid-column: span 12;
-  }
-
-  .editor-workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .timeline-code-editor-wrap {
-    flex: none;
-    min-height: 260px;
-    height: 260px;
-  }
-
-  .preview-canvas {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-}
 </style>
