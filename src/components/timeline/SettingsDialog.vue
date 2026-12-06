@@ -128,12 +128,23 @@ const supportsLocalFontQuery =
 const loadedLocalFonts = ref<string[]>([]);
 const hasLoadedLocalFonts = ref(false);
 const isLoadingLocalFonts = ref(false);
+const hoveredFontFamily = ref<string | null>(null);
 
 const selectedFontFamily = computed({
   get: () => timelineStore.displayOptions.fontFamily ?? "",
   set: (value: string | undefined) => {
     timelineStore.displayOptions.fontFamily = (value ?? "").trim();
   },
+});
+
+const previewDisplayOptions = computed(() => {
+  if (hoveredFontFamily.value === null) {
+    return timelineStore.displayOptions;
+  }
+  return {
+    ...timelineStore.displayOptions,
+    fontFamily: hoveredFontFamily.value,
+  };
 });
 
 const fontFamilyOptions = computed(() => {
@@ -165,8 +176,18 @@ async function loadLocalFonts() {
 }
 
 function handleFontDropdownVisibleChange(visible: boolean) {
-  if (visible && supportsLocalFontQuery && !hasLoadedLocalFonts.value) {
+  if (!visible) {
+    hoveredFontFamily.value = null;
+    return;
+  }
+  if (supportsLocalFontQuery && !hasLoadedLocalFonts.value) {
     void loadLocalFonts();
+  }
+}
+
+function clearHoveredFont(family: string) {
+  if (hoveredFontFamily.value === family) {
+    hoveredFontFamily.value = null;
   }
 }
 
@@ -706,12 +727,19 @@ const testTimeline = ref<ITimelineLine[]>([
                 class="font-select"
                 @visible-change="handleFontDropdownVisibleChange"
               >
-                <el-option :label="defaultFontLabel" value="" />
+                <el-option
+                  :label="defaultFontLabel"
+                  value=""
+                  @mouseenter="hoveredFontFamily = ''"
+                  @mouseleave="clearHoveredFont('')"
+                />
                 <el-option
                   v-for="family in fontFamilyOptions"
                   :key="family"
                   :label="family"
                   :value="family"
+                  @mouseenter="hoveredFontFamily = family"
+                  @mouseleave="clearHoveredFont(family)"
                 >
                   <span :style="{ fontFamily: family }">{{ family }}</span>
                 </el-option>
@@ -803,7 +831,7 @@ const testTimeline = ref<ITimelineLine[]>([
               :runtime="testCombatTime"
               :show-style="timelineStore.showStyle"
               :view-mode="timelineStore.viewMode"
-              :display-options="timelineStore.displayOptions"
+              :display-options="previewDisplayOptions"
             />
           </div>
         </div>
