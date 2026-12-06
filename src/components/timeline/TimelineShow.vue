@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, type CSSProperties } from "vue";
+import { computed, onBeforeUnmount, shallowRef, watch, type CSSProperties } from "vue";
 import type {
   ITimelineLine,
   ShowStyle,
@@ -225,10 +225,73 @@ function estimateVerticalItemHeight(
   if (totalWidth * 1.04 <= contentMaxWidth) {
     return metrics.rowHeight;
   }
-  const lines = Math.min(3, Math.ceil((totalWidth * 1.04) / Math.max(40, contentMaxWidth)));
+  const lines = Math.min(4, Math.ceil((totalWidth * 1.04) / Math.max(40, contentMaxWidth)));
   const lineHeight = Math.max(metrics.iconSize, Math.round(metrics.fontSize * 1.2));
-  return Math.max(metrics.rowHeight, lines * lineHeight + (lines - 1) * 2 + 6);
+  return Math.max(metrics.rowHeight, lines * lineHeight + (lines - 1) * 2 + 8);
 }
+
+const verticalMeasuredHeights = shallowRef<Record<number, number>>({});
+const verticalContentElements = new Map<number, HTMLElement>();
+
+const verticalContentObserver =
+  typeof ResizeObserver !== "undefined"
+    ? new ResizeObserver((entries) => {
+        let changed = false;
+        const nextHeights = { ...verticalMeasuredHeights.value };
+        for (const entry of entries) {
+          const el = entry.target as HTMLElement;
+          const idx = Number(el.dataset.vIndex);
+          if (!Number.isFinite(idx)) continue;
+          const boxHeight = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+          const measured = Math.ceil(boxHeight);
+          if (measured > 0 && nextHeights[idx] !== measured) {
+            nextHeights[idx] = measured;
+            changed = true;
+          }
+        }
+        if (changed) {
+          verticalMeasuredHeights.value = nextHeights;
+        }
+      })
+    : null;
+
+function setVerticalContentRef(index: number, el: unknown) {
+  const prev = verticalContentElements.get(index);
+  if (el instanceof HTMLElement) {
+    if (prev === el) return;
+    if (prev) {
+      verticalContentObserver?.unobserve(prev);
+    }
+    el.dataset.vIndex = String(index);
+    verticalContentElements.set(index, el);
+    verticalContentObserver?.observe(el);
+  } else if (prev) {
+    verticalContentObserver?.unobserve(prev);
+    verticalContentElements.delete(index);
+  }
+}
+
+watch(
+  () => [
+    props.lines,
+    props.viewMode,
+    props.showStyle["--timeline-width"],
+    props.showStyle["--font-size"],
+    props.displayOptions.showBossTimeline,
+    props.displayOptions.verticalPlayerSide,
+    props.displayOptions.verticalBossSide,
+    props.displayOptions.playerTimeFormat,
+    props.displayOptions.bossTimeFormat,
+  ],
+  () => {
+    verticalMeasuredHeights.value = {};
+  },
+);
+
+onBeforeUnmount(() => {
+  verticalContentObserver?.disconnect();
+  verticalContentElements.clear();
+});
 
 // 竖条模式：按线性时间比例排布，仅在集中事件间距不足时自底向上防重叠推挤
 const verticalItems = computed<VerticalTimelineItem[]>(() => {
@@ -242,8 +305,8 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
   const timelineWidth = Math.max(160, Number(showStyle["--timeline-width"] ?? 360));
   const contentMaxWidth =
     trackLayout === "center-track"
-      ? timelineWidth / 2 - badgeHalf - 10 - 14
-      : timelineWidth - badgeWidth - 10 - 14;
+      ? timelineWidth / 2 - badgeHalf - 10 - 16
+      : timelineWidth - badgeWidth - 10 - 16;
 
   const visible = renderedLines.value
     .map((entry, index) => ({
@@ -264,13 +327,15 @@ const verticalItems = computed<VerticalTimelineItem[]>(() => {
 
   let prevTopWithGap: number | null = null;
   const result: VerticalTimelineItem[] = [];
+  const measuredMap = verticalMeasuredHeights.value;
 
   for (const item of visible) {
-    const itemHeight = estimateVerticalItemHeight(item.fragments, contentMaxWidth, {
+    const estimatedHeight = estimateVerticalItemHeight(item.fragments, contentMaxWidth, {
       fontSize,
       iconSize,
       rowHeight,
     });
+    const itemHeight = Math.max(rowHeight, measuredMap[item.index] ?? estimatedHeight);
     const clampedRemaining = Math.max(0, Math.min(item.remaining, duration));
     const ratio = clampedRemaining / duration;
     const idealY = zeroY - ratio * spanY;
@@ -338,11 +403,12 @@ const rootShowStyle = computed<CSSProperties>(() => ({ ...props.showStyle }));
         'is-interactive': interactive && item.line.lineNumber,
       }"
       :style="{
+        height: `${item.height}px`,
         transform: `translate3d(0, ${Math.round(item.y - item.height / 2)}px, 0)`,
       }"
       @click="handleLineClick(item.line)"
     >
-      <div class="v-content">
+      <div :ref="(el) => setVerticalContentRef(item.index, el)" class="v-content">
         <div class="v-fragments">
           <template v-for="(fragment, fIdx) in item.fragments" :key="fIdx">
             <template v-if="fragment.type === 'action'">
