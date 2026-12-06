@@ -1733,6 +1733,11 @@ type SettingsPreviewState =
   | { kind: "slider"; target: SliderPreviewKind }
   | null;
 
+const TARGET_TYPE_OPTIONS: { value: "icon" | "job"; labelKey: string }[] = [
+  { value: "icon", labelKey: "keigennRecord.settings.targetTypeIcon" },
+  { value: "job", labelKey: "keigennRecord.settings.targetTypeJob" },
+];
+
 const SKILL_LAYOUT_OPTIONS: { value: SkillLayoutOption; labelKey: string }[] = [
   { value: "matrix", labelKey: "keigennRecord.settings.skillLayoutMatrix" },
   { value: "group", labelKey: "keigennRecord.settings.skillLayoutGroup" },
@@ -2043,6 +2048,7 @@ function buildActUrl(): string {
   const q = new URLSearchParams();
   if (userOptions.scale !== 1) q.set("scale", String(userOptions.scale));
   if (userOptions.opacity !== 0.9) q.set("opacity", String(userOptions.opacity));
+  if (userOptions.targetType !== "icon") q.set("targetType", userOptions.targetType);
   if (userOptions.iconType !== 2) q.set("iconType", String(userOptions.iconType));
   if (userOptions.parseAA !== true) q.set("parseAA", "0");
   if (userOptions.parseDoT !== false) q.set("parseDoT", "1");
@@ -2439,6 +2445,27 @@ function handleWrapperContextmenu(e: MouseEvent) {
             </div>
             <div class="setting-row setting-wrap-row">
               <SettingLabel
+                :label="$t('keigennRecord.settings.targetType')"
+                :reset-keys="['targetType']"
+              />
+              <div class="icon-type-group">
+                <button
+                  v-for="opt in TARGET_TYPE_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  class="toolbar-btn icon-type-btn"
+                  :class="{ 'is-active': userOptions.targetType === opt.value }"
+                  @click="userOptions.targetType = opt.value"
+                >
+                  {{ $t(opt.labelKey) }}
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="userOptions.targetType === 'icon'"
+              class="setting-row setting-wrap-row setting-sub-row"
+            >
+              <SettingLabel
                 :label="$t('keigennRecord.settings.iconType')"
                 :reset-keys="['iconType']"
               />
@@ -2552,6 +2579,13 @@ function handleWrapperContextmenu(e: MouseEvent) {
                     : 'push'
                 "
               />
+            </div>
+            <div class="setting-row">
+              <SettingLabel
+                :label="$t('keigennRecord.settings.minimize')"
+                :reset-keys="['minimize']"
+              />
+              <input v-model="userOptions.minimize" type="checkbox" />
             </div>
 
             <div class="settings-divider" />

@@ -800,6 +800,7 @@ function clearFilters() {
 }
 
 function getDisplayJobIcon(rowData: RowVO): string {
+  if (store.userOptions.targetType === "job") return "";
   if (!rowData.jobIcon) return rowData.preCalculated.jobIconSrc;
   return getCachedJobIconUrl(rowData.jobIcon, store.userOptions.iconType);
 }
@@ -1851,6 +1852,12 @@ defineExpose({
       0 0.8px 0 black,
       0.8px 0 0 black,
       0 -0.8px 0 black;
+    white-space: nowrap;
+  }
+
+  .alt-text {
+    font-size: 12px;
+    line-height: 1.2;
     white-space: nowrap;
   }
 

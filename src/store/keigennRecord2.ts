@@ -161,6 +161,13 @@ function clampIntOption(val: number, fallback: number, min: number, max: number)
 }
 
 function normalizeUserOptions(options: KeigennUserOptions): KeigennUserOptions {
+  if (options.targetType !== "icon" && options.targetType !== "job") {
+    options.targetType = DEFAULT_USER_OPTIONS.targetType;
+  }
+  options.iconType = clampIntOption(options.iconType, DEFAULT_USER_OPTIONS.iconType, 1, 4);
+  if (options.minimizeStyle !== "text" && options.minimizeStyle !== "icon") {
+    options.minimizeStyle = DEFAULT_USER_OPTIONS.minimizeStyle;
+  }
   if (
     options.skillLayout !== "matrix" &&
     options.skillLayout !== "group" &&
@@ -225,6 +232,11 @@ function normalizeUserOptions(options: KeigennUserOptions): KeigennUserOptions {
     options.amountPopoverScale = DEFAULT_USER_OPTIONS.amountPopoverScale;
   } else {
     options.amountPopoverScale = Math.min(3, Math.max(0.4, options.amountPopoverScale));
+  }
+  if (!Number.isFinite(options.deathRecapPopoverScale) || options.deathRecapPopoverScale <= 0) {
+    options.deathRecapPopoverScale = DEFAULT_USER_OPTIONS.deathRecapPopoverScale;
+  } else {
+    options.deathRecapPopoverScale = Math.min(3, Math.max(0.4, options.deathRecapPopoverScale));
   }
   options.jobOrder = parseNumberArray(options.jobOrder);
   options.jobSkillOrder = parseJobSkillOrder(options.jobSkillOrder);
