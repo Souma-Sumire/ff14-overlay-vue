@@ -308,13 +308,21 @@ function stopEditorPlay() {
   }
 }
 
+function getDefaultPreviewTime(lines: ITimelineLine[]): number {
+  const showBoss = timelineStore.displayOptions.showBossTimeline;
+  const hasPreZeroLine = lines.some(
+    (line) => line.time < 0 && (line.show || (showBoss && Boolean(line.isBoss || line.sync))),
+  );
+  return hasPreZeroLine ? -timelineStore.configValues.preBattle : 0;
+}
+
 function toggleEditorPlay() {
   if (isEditorPlaying.value) {
     stopEditorPlay();
     return;
   }
   if (simulatedCombatTime.value >= maxSlider.value) {
-    simulatedCombatTime.value = -timelineStore.configValues.preBattle;
+    simulatedCombatTime.value = getDefaultPreviewTime(parsedTimelineLines.value);
   }
   isEditorPlaying.value = true;
   editorPlayLastTs = performance.now();
@@ -335,7 +343,7 @@ function toggleEditorPlay() {
 
 function resetEditorPlayTime() {
   stopEditorPlay();
-  simulatedCombatTime.value = -timelineStore.configValues.preBattle;
+  simulatedCombatTime.value = getDefaultPreviewTime(parsedTimelineLines.value);
 }
 
 function editTimeline(timeline: ITimeline): void {
@@ -361,7 +369,7 @@ function updateTransmissionTimeline(resetSlider = false) {
     const maxTime = Math.max(...parsedTimelineLines.value.map((v) => v.time), 550);
     maxSlider.value = maxTime + 30;
     if (resetSlider) {
-      simulatedCombatTime.value = -timelineStore.configValues.preBattle;
+      simulatedCombatTime.value = getDefaultPreviewTime(lines);
     } else if (simulatedCombatTime.value > maxSlider.value) {
       simulatedCombatTime.value = maxSlider.value;
     }
@@ -1405,7 +1413,7 @@ init();
       destroy-on-close
       :before-close="closeDialog"
       class="timeline-dialog"
-      width="min(1120px, 94vw)"
+      width="min(1440px, 96vw)"
       :close-on-click-modal="false"
       :close-on-press-escape="false"
     >
@@ -2323,24 +2331,30 @@ init();
 }
 
 .timeline-code-editor-wrap {
-  height: clamp(340px, 54vh, 520px);
+  position: relative;
+  flex: 1 1 auto;
+  min-height: clamp(340px, 54vh, 500px);
   min-width: 0;
+
+  :deep(.timeline-code-editor) {
+    position: absolute;
+    inset: 0;
+  }
 }
 
 .preview-canvas {
-  height: clamp(340px, 54vh, 520px);
-  max-width: 420px;
+  width: fit-content;
+  min-width: 160px;
+  max-width: none;
+  height: fit-content;
   padding: 10px;
   box-sizing: border-box;
   background-color: var(--el-fill-color-light);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 4px;
-  overflow: auto;
+  overflow: visible;
 
   &.is-vertical {
-    min-width: 300px;
-    max-width: min(540px, 46vw);
-
     > * {
       margin: 0 auto;
     }
@@ -2426,12 +2440,16 @@ init();
   }
 
   .timeline-code-editor-wrap {
+    flex: none;
+    min-height: 260px;
     height: 260px;
   }
 
   .preview-canvas {
-    height: 240px;
-    max-width: none;
+    max-width: 100%;
+    height: fit-content;
+    overflow-x: auto;
+    overflow-y: visible;
   }
 }
 </style>
