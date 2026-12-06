@@ -1,11 +1,22 @@
 <script lang="ts" setup>
-import type { ITimelineLine, ShowStyle, TimelineConfigValues } from "@/types/timeline";
+import type {
+  ITimelineLine,
+  ShowStyleKey,
+  TimelineConfigKey,
+  TimelineViewMode,
+  TimelineViewSettingsMap,
+} from "@/types/timeline";
 import { Refresh, RefreshLeft } from "@element-plus/icons-vue";
 import { ElButton, ElDialog, ElForm, ElIcon, ElSlider } from "element-plus";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useTimelineStore } from "@/store/timeline";
-import { ShowStyleConfigEnum, TimelineConfigEnum } from "@/types/timeline";
+import {
+  cloneViewSettings,
+  defaultViewSettings,
+  SHOW_STYLE_META,
+  TIMELINE_CONFIG_META,
+} from "@/store/timelineConfig";
 import TimelineTimelineShow from "@/components/timeline/TimelineShow.vue";
 
 interface Props {
@@ -21,48 +32,20 @@ const emit = defineEmits<{
 
 const timelineStore = useTimelineStore();
 
-// 默认值定义 (用于重置)
-const defaultValues: {
-  config: TimelineConfigValues;
-  style: ShowStyle;
-} = {
-  config: {
-    [TimelineConfigEnum.显示范围]: 120,
-    [TimelineConfigEnum.变色时间]: 2.75,
-    [TimelineConfigEnum.零后持续]: 0.5,
-    [TimelineConfigEnum.战前准备]: 30,
-    [TimelineConfigEnum.TTS提前量]: 1,
-  },
-  style: {
-    [ShowStyleConfigEnum.总缩放]: 1,
-    [ShowStyleConfigEnum.总宽度]: 200,
-    [ShowStyleConfigEnum.字体尺寸]: 16,
-    [ShowStyleConfigEnum.未到来不透明度]: 0.5,
-    [ShowStyleConfigEnum.未到来缩放]: 0.66,
-    [ShowStyleConfigEnum.即将到来缩放]: 1,
-    [ShowStyleConfigEnum.动画时间]: 1,
-  },
-};
+const currentDefaults = computed(() => defaultViewSettings[timelineStore.viewMode]);
 
-// 滑块范围定义
-const sliderConfigs: Partial<
-  Record<TimelineConfigEnum | ShowStyleConfigEnum, { min: number; max: number; step: number }>
-> = {
-  [TimelineConfigEnum.显示范围]: { min: 10, max: 200, step: 1 },
-  [TimelineConfigEnum.变色时间]: { min: 0, max: 5, step: 0.25 },
-  [TimelineConfigEnum.零后持续]: { min: 0, max: 5, step: 0.1 },
-  [TimelineConfigEnum.战前准备]: { min: 0, max: 40, step: 1 },
-  [TimelineConfigEnum.TTS提前量]: { min: 0, max: 5, step: 0.5 },
-  [ShowStyleConfigEnum.总缩放]: { min: 0.1, max: 4, step: 0.01 },
-  [ShowStyleConfigEnum.总宽度]: { min: 100, max: 1200, step: 5 },
-  [ShowStyleConfigEnum.字体尺寸]: { min: 8, max: 96, step: 1 },
-  [ShowStyleConfigEnum.未到来不透明度]: { min: 0, max: 1, step: 0.05 },
-  [ShowStyleConfigEnum.未到来缩放]: { min: 0.1, max: 2, step: 0.01 },
-  [ShowStyleConfigEnum.即将到来缩放]: { min: 0.1, max: 2, step: 0.01 },
-  [ShowStyleConfigEnum.动画时间]: { min: 0, max: 3, step: 0.1 },
-};
+const visibleConfigKeys = computed(
+  () => Object.keys(currentDefaults.value.configValues) as TimelineConfigKey[],
+);
 
-let snapshot: { config: TimelineConfigValues; style: ShowStyle } | null = null;
+const visibleStyleKeys = computed(
+  () => Object.keys(currentDefaults.value.showStyle) as ShowStyleKey[],
+);
+
+let snapshot: {
+  viewMode: TimelineViewMode;
+  viewSettings: TimelineViewSettingsMap;
+} | null = null;
 let committed = false;
 
 watch(
@@ -70,32 +53,39 @@ watch(
   (open) => {
     if (open) {
       committed = false;
+      timelineStore.viewSettings = cloneViewSettings(timelineStore.viewSettings);
       snapshot = {
-        config: { ...timelineStore.configValues },
-        style: { ...timelineStore.showStyle },
+        viewMode: timelineStore.viewMode,
+        viewSettings: cloneViewSettings(timelineStore.viewSettings),
       };
     } else if (!committed && snapshot) {
-      Object.assign(timelineStore.configValues, snapshot.config);
-      Object.assign(timelineStore.showStyle, snapshot.style);
+      timelineStore.viewMode = snapshot.viewMode;
+      timelineStore.viewSettings = cloneViewSettings(snapshot.viewSettings);
       snapshot = null;
     }
   },
 );
 
-function isConfigModified(key: TimelineConfigEnum) {
-  return timelineStore.configValues[key] !== defaultValues.config[key];
+function isConfigModified(key: TimelineConfigKey) {
+  return timelineStore.configValues[key] !== currentDefaults.value.configValues[key];
 }
 
-function isStyleModified(key: ShowStyleConfigEnum) {
-  return timelineStore.showStyle[key] !== defaultValues.style[key];
+function isStyleModified(key: ShowStyleKey) {
+  return timelineStore.showStyle[key] !== currentDefaults.value.showStyle[key];
 }
 
-function resetConfigField(key: TimelineConfigEnum) {
-  timelineStore.configValues[key] = defaultValues.config[key];
+function resetConfigField(key: TimelineConfigKey) {
+  const defaultValue = currentDefaults.value.configValues[key];
+  if (defaultValue !== undefined) {
+    timelineStore.configValues[key] = defaultValue;
+  }
 }
 
-function resetStyleField(key: ShowStyleConfigEnum) {
-  timelineStore.showStyle[key] = defaultValues.style[key];
+function resetStyleField(key: ShowStyleKey) {
+  const defaultValue = currentDefaults.value.showStyle[key];
+  if (defaultValue !== undefined) {
+    timelineStore.showStyle[key] = defaultValue;
+  }
 }
 
 function resetAll() {
@@ -105,12 +95,7 @@ function resetAll() {
     type: "warning",
   })
     .then(() => {
-      (Object.keys(defaultValues.config) as TimelineConfigEnum[]).forEach((key) => {
-        timelineStore.configValues[key] = defaultValues.config[key];
-      });
-      (Object.keys(defaultValues.style) as ShowStyleConfigEnum[]).forEach((key) => {
-        timelineStore.showStyle[key] = defaultValues.style[key];
-      });
+      timelineStore.resetAllViewSettings();
       ElMessage.success("已恢复默认参数");
     })
     .catch(() => {});
@@ -118,8 +103,8 @@ function resetAll() {
 
 function handleCancel() {
   if (snapshot) {
-    Object.assign(timelineStore.configValues, snapshot.config);
-    Object.assign(timelineStore.showStyle, snapshot.style);
+    timelineStore.viewMode = snapshot.viewMode;
+    timelineStore.viewSettings = cloneViewSettings(snapshot.viewSettings);
     snapshot = null;
   }
   committed = false;
@@ -213,6 +198,15 @@ const testTimeline = ref<ITimelineLine[]>([
   },
   { time: 3, action: "<挑衅>~", show: true, windowBefore: 0, windowAfter: 0, alertAlready: false },
   {
+    time: 4,
+    action: "boss死刑",
+    sync: /demo-boss-tankbuster/,
+    show: false,
+    windowBefore: 2.5,
+    windowAfter: 2.5,
+    alertAlready: false,
+  },
+  {
     time: 5,
     action: "<神圣领域>~",
     show: true,
@@ -229,6 +223,15 @@ const testTimeline = ref<ITimelineLine[]>([
     alertAlready: false,
   },
   {
+    time: 15,
+    action: "boss全屏AOE",
+    sync: /demo-boss-aoe/,
+    show: false,
+    windowBefore: 2.5,
+    windowAfter: 2.5,
+    alertAlready: false,
+  },
+  {
     time: 20,
     action: "<圣盾阵>~",
     show: true,
@@ -240,7 +243,7 @@ const testTimeline = ref<ITimelineLine[]>([
   { time: 30, action: "<铁壁>~", show: true, windowBefore: 0, windowAfter: 0, alertAlready: false },
   {
     time: 40,
-    action: "<极限防御>~",
+    action: "<极致防御>~",
     show: true,
     windowBefore: 0,
     windowAfter: 0,
@@ -299,18 +302,227 @@ const testTimeline = ref<ITimelineLine[]>([
       <div class="form-side">
         <el-form label-position="top" size="small">
           <section class="section-container">
-            <h3 class="section-header">核心参数</h3>
-            <div v-for="(_value, key) in timelineStore.configValues" :key="key" class="slider-item">
+            <h3 class="section-header">视图模式</h3>
+            <div class="slider-item view-mode-item">
               <div class="slider-label">
-                <span class="label-name">{{ timelineStore.configTranslate[key] }}</span>
+                <span class="label-name">显示方式</span>
+                <div class="view-mode-group" role="group" aria-label="视图模式">
+                  <button
+                    type="button"
+                    class="view-mode-btn"
+                    :class="{ active: timelineStore.viewMode === 'list' }"
+                    @click="timelineStore.viewMode = 'list'"
+                  >
+                    列表视图
+                  </button>
+                  <button
+                    type="button"
+                    class="view-mode-btn"
+                    :class="{ active: timelineStore.viewMode === 'vertical' }"
+                    @click="timelineStore.viewMode = 'vertical'"
+                  >
+                    竖条视图
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="option-group-label">玩家时间轴</div>
+            <div class="sub-options">
+              <div class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">时间显示</span>
+                  <div class="view-mode-group" role="group" aria-label="玩家时间显示">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.playerTimeDisplayMode === 'remaining',
+                      }"
+                      @click="timelineStore.displayOptions.playerTimeDisplayMode = 'remaining'"
+                    >
+                      剩余时间
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.playerTimeDisplayMode === 'fixed',
+                      }"
+                      @click="timelineStore.displayOptions.playerTimeDisplayMode = 'fixed'"
+                    >
+                      固定时间
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">时间格式</span>
+                  <div class="view-mode-group" role="group" aria-label="玩家技能时间格式">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.playerTimeFormat === 'seconds',
+                      }"
+                      @click="timelineStore.displayOptions.playerTimeFormat = 'seconds'"
+                    >
+                      秒
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{ active: timelineStore.displayOptions.playerTimeFormat === 'mmss' }"
+                      @click="timelineStore.displayOptions.playerTimeFormat = 'mmss'"
+                    >
+                      MM:SS
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div v-if="timelineStore.viewMode === 'vertical'" class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">显示侧</span>
+                  <div class="view-mode-group" role="group" aria-label="玩家技能侧">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.verticalPlayerSide === 'left',
+                      }"
+                      @click="timelineStore.displayOptions.verticalPlayerSide = 'left'"
+                    >
+                      左侧
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.verticalPlayerSide === 'right',
+                      }"
+                      @click="timelineStore.displayOptions.verticalPlayerSide = 'right'"
+                    >
+                      右侧
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="slider-item view-mode-item">
+              <div class="slider-label">
+                <span class="label-name">BOSS时间轴</span>
+                <div class="view-mode-group" role="group" aria-label="BOSS时间轴">
+                  <button
+                    type="button"
+                    class="view-mode-btn"
+                    :class="{ active: !timelineStore.displayOptions.showBossTimeline }"
+                    @click="timelineStore.displayOptions.showBossTimeline = false"
+                  >
+                    隐藏
+                  </button>
+                  <button
+                    type="button"
+                    class="view-mode-btn"
+                    :class="{ active: timelineStore.displayOptions.showBossTimeline }"
+                    @click="timelineStore.displayOptions.showBossTimeline = true"
+                  >
+                    显示
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-if="timelineStore.displayOptions.showBossTimeline" class="sub-options">
+              <div class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">时间显示</span>
+                  <div class="view-mode-group" role="group" aria-label="BOSS时间显示">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.bossTimeDisplayMode === 'remaining',
+                      }"
+                      @click="timelineStore.displayOptions.bossTimeDisplayMode = 'remaining'"
+                    >
+                      剩余时间
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{
+                        active: timelineStore.displayOptions.bossTimeDisplayMode === 'fixed',
+                      }"
+                      @click="timelineStore.displayOptions.bossTimeDisplayMode = 'fixed'"
+                    >
+                      固定时间
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">时间格式</span>
+                  <div class="view-mode-group" role="group" aria-label="BOSS时间轴时间格式">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{ active: timelineStore.displayOptions.bossTimeFormat === 'seconds' }"
+                      @click="timelineStore.displayOptions.bossTimeFormat = 'seconds'"
+                    >
+                      秒
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{ active: timelineStore.displayOptions.bossTimeFormat === 'mmss' }"
+                      @click="timelineStore.displayOptions.bossTimeFormat = 'mmss'"
+                    >
+                      MM:SS
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div v-if="timelineStore.viewMode === 'vertical'" class="slider-item view-mode-item">
+                <div class="slider-label">
+                  <span class="label-name">显示侧</span>
+                  <div class="view-mode-group" role="group" aria-label="BOSS时间轴侧">
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{ active: timelineStore.displayOptions.verticalBossSide === 'left' }"
+                      @click="timelineStore.displayOptions.verticalBossSide = 'left'"
+                    >
+                      左侧
+                    </button>
+                    <button
+                      type="button"
+                      class="view-mode-btn"
+                      :class="{ active: timelineStore.displayOptions.verticalBossSide === 'right' }"
+                      @click="timelineStore.displayOptions.verticalBossSide = 'right'"
+                    >
+                      右侧
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="section-container">
+            <h3 class="section-header">核心参数</h3>
+            <div v-for="key in visibleConfigKeys" :key="key" class="slider-item">
+              <div class="slider-label">
+                <span class="label-name">{{ TIMELINE_CONFIG_META[key].label }}</span>
                 <div class="label-actions">
-                  <span class="default-hint">默认 {{ defaultValues.config[key] }}</span>
+                  <span class="default-hint">默认 {{ currentDefaults.configValues[key] }}</span>
                   <el-button
                     size="small"
                     :icon="RefreshLeft"
                     :disabled="!isConfigModified(key)"
-                    :title="`恢复默认值 ${defaultValues.config[key]}`"
-                    :aria-label="`重置${timelineStore.configTranslate[key]}`"
+                    :title="`恢复默认值 ${currentDefaults.configValues[key]}`"
+                    :aria-label="`重置${TIMELINE_CONFIG_META[key].label}`"
                     class="reset-field-btn"
                     @click="resetConfigField(key)"
                   />
@@ -318,9 +530,9 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <el-slider
                 v-model="timelineStore.configValues[key]"
-                :min="sliderConfigs[key]?.min"
-                :max="sliderConfigs[key]?.max"
-                :step="sliderConfigs[key]?.step"
+                :min="TIMELINE_CONFIG_META[key].min"
+                :max="TIMELINE_CONFIG_META[key].max"
+                :step="TIMELINE_CONFIG_META[key].step"
                 show-input
                 :show-input-controls="false"
                 input-size="small"
@@ -330,17 +542,17 @@ const testTimeline = ref<ITimelineLine[]>([
 
           <section class="section-container">
             <h3 class="section-header">视觉样式</h3>
-            <div v-for="(_value, key) in timelineStore.showStyle" :key="key" class="slider-item">
+            <div v-for="key in visibleStyleKeys" :key="key" class="slider-item">
               <div class="slider-label">
-                <span class="label-name">{{ timelineStore.showStyleTranslate[key] }}</span>
+                <span class="label-name">{{ SHOW_STYLE_META[key].label }}</span>
                 <div class="label-actions">
-                  <span class="default-hint">默认 {{ defaultValues.style[key] }}</span>
+                  <span class="default-hint">默认 {{ currentDefaults.showStyle[key] }}</span>
                   <el-button
                     size="small"
                     :icon="RefreshLeft"
                     :disabled="!isStyleModified(key)"
-                    :title="`恢复默认值 ${defaultValues.style[key]}`"
-                    :aria-label="`重置${timelineStore.showStyleTranslate[key]}`"
+                    :title="`恢复默认值 ${currentDefaults.showStyle[key]}`"
+                    :aria-label="`重置${SHOW_STYLE_META[key].label}`"
                     class="reset-field-btn"
                     @click="resetStyleField(key)"
                   />
@@ -348,9 +560,9 @@ const testTimeline = ref<ITimelineLine[]>([
               </div>
               <el-slider
                 v-model="timelineStore.showStyle[key]"
-                :min="sliderConfigs[key]?.min"
-                :max="sliderConfigs[key]?.max"
-                :step="sliderConfigs[key]?.step"
+                :min="SHOW_STYLE_META[key].min"
+                :max="SHOW_STYLE_META[key].max"
+                :step="SHOW_STYLE_META[key].step"
                 show-input
                 :show-input-controls="false"
                 input-size="small"
@@ -403,12 +615,17 @@ const testTimeline = ref<ITimelineLine[]>([
           />
         </div>
         <div class="preview-box">
-          <div class="inner-preview">
+          <div
+            class="inner-preview"
+            :class="{ 'is-vertical': timelineStore.viewMode === 'vertical' }"
+          >
             <timeline-timeline-show
               :config="timelineStore.configValues"
               :lines="testTimeline"
               :runtime="testCombatTime"
               :show-style="timelineStore.showStyle"
+              :view-mode="timelineStore.viewMode"
+              :display-options="timelineStore.displayOptions"
             />
           </div>
         </div>
@@ -458,11 +675,11 @@ const testTimeline = ref<ITimelineLine[]>([
   display: flex;
   gap: 24px;
   align-items: stretch;
-  max-height: 74vh;
+  height: min(660px, 74vh);
 }
 
 .section-container {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 
   &:last-child {
     margin-bottom: 0;
@@ -473,8 +690,8 @@ const testTimeline = ref<ITimelineLine[]>([
   font-size: 13px;
   font-weight: 600;
   color: var(--el-text-color-primary);
-  margin: 0 0 10px;
-  padding-bottom: 6px;
+  margin: 0 0 6px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
@@ -486,15 +703,20 @@ const testTimeline = ref<ITimelineLine[]>([
   border-right: 1px solid var(--el-border-color-lighter);
 
   .slider-item {
-    margin-bottom: 8px;
+    margin-bottom: 5px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
 
     .slider-label {
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
+      line-height: 1.3;
       color: var(--el-text-color-regular);
-      margin-bottom: 2px;
+      margin-bottom: 1px;
 
       .label-name {
         font-weight: 500;
@@ -512,20 +734,126 @@ const testTimeline = ref<ITimelineLine[]>([
         }
 
         .reset-field-btn {
-          padding: 2px 5px;
-          height: 20px;
-          min-height: 20px;
+          padding: 1px 4px;
+          height: 18px;
+          min-height: 18px;
         }
       }
     }
   }
 
+  .view-mode-item {
+    margin-bottom: 6px;
+
+    .slider-label {
+      margin-bottom: 0;
+    }
+  }
+
+  .option-group-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--el-text-color-regular);
+    margin: 6px 0 4px;
+  }
+
+  .sub-options {
+    margin-left: 4px;
+    padding-left: 10px;
+    border-left: 2px solid var(--el-border-color-lighter);
+    margin-bottom: 8px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+
+    .view-mode-item {
+      margin-bottom: 5px;
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+
+      .label-name {
+        font-weight: 400;
+        color: var(--el-text-color-secondary);
+      }
+    }
+  }
+
+  .view-mode-group {
+    display: inline-flex;
+    border: 1px solid var(--el-border-color);
+    border-radius: 4px;
+    overflow: hidden;
+
+    .view-mode-btn {
+      padding: 2px 8px;
+      font-size: 12px;
+      line-height: 1.35;
+      border: none;
+      border-right: 1px solid var(--el-border-color);
+      background: transparent;
+      color: var(--el-text-color-regular);
+      cursor: pointer;
+      transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+
+      &:last-child {
+        border-right: none;
+      }
+
+      &:hover {
+        background-color: var(--el-fill-color-light);
+      }
+
+      &.active {
+        background-color: var(--el-color-primary-light-9);
+        color: var(--el-color-primary);
+        font-weight: 600;
+      }
+    }
+  }
+
+  :deep(.el-slider) {
+    height: 22px;
+  }
+
   :deep(.el-slider__runway) {
-    margin-right: 10px;
+    height: 4px;
+    margin: 0 10px 0 8px;
+  }
+
+  :deep(.el-slider__bar) {
+    height: 4px;
+  }
+
+  :deep(.el-slider__button-wrapper) {
+    width: 24px;
+    height: 24px;
+    top: -10px;
+  }
+
+  :deep(.el-slider__button) {
+    width: 14px;
+    height: 14px;
   }
 
   :deep(.el-slider__input) {
-    width: 68px;
+    width: 64px;
+    height: 22px;
+  }
+
+  :deep(.el-slider__input .el-input__wrapper) {
+    padding: 0 6px;
+    height: 22px;
+  }
+
+  :deep(.el-slider__input .el-input__inner) {
+    height: 20px;
+    line-height: 20px;
   }
 }
 
@@ -614,12 +942,12 @@ const testTimeline = ref<ITimelineLine[]>([
 
   .slider-container {
     margin-bottom: 10px;
-    padding: 0 4px;
+    padding: 0 10px;
   }
 
   .preview-box {
     flex: 1;
-    min-height: 280px;
+    min-height: 0;
     background-color: var(--el-fill-color-light);
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 6px;
@@ -629,6 +957,10 @@ const testTimeline = ref<ITimelineLine[]>([
     .inner-preview {
       width: fit-content;
       height: fit-content;
+
+      &.is-vertical {
+        margin: 0 auto;
+      }
     }
   }
 }
@@ -642,6 +974,7 @@ const testTimeline = ref<ITimelineLine[]>([
 @media (max-width: 780px) {
   .layout-container {
     flex-direction: column;
+    height: 78vh;
     max-height: 78vh;
     overflow-y: auto;
   }

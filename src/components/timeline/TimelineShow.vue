@@ -1,18 +1,41 @@
 <script lang="ts" setup>
 import { computed } from "vue";
-import type { ITimelineLine, ShowStyle, TimelineConfigValues } from "@/types/timeline";
+import type {
+  ITimelineLine,
+  ShowStyle,
+  TimelineConfigValues,
+  TimelineDisplayOptions,
+  TimelineHorizontalSide,
+  TimelineViewMode,
+} from "@/types/timeline";
 import { completeIcon } from "@/resources/logic/status";
 import { parseAction } from "@/store/timeline";
 import { chineseToIcon } from "@/utils/chineseToIcon";
 import { getIconSrcByPath, handleImgError } from "@/utils/xivapi";
 
-const props = defineProps<{
-  config: TimelineConfigValues;
-  lines: ITimelineLine[];
-  runtime: number;
-  showStyle: ShowStyle;
-  interactive?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    config: TimelineConfigValues;
+    lines: ITimelineLine[];
+    runtime: number;
+    showStyle: ShowStyle;
+    viewMode?: TimelineViewMode;
+    displayOptions?: TimelineDisplayOptions;
+    interactive?: boolean;
+  }>(),
+  {
+    viewMode: "list",
+    displayOptions: () => ({
+      playerTimeDisplayMode: "remaining",
+      bossTimeDisplayMode: "remaining",
+      playerTimeFormat: "seconds",
+      bossTimeFormat: "seconds",
+      showBossTimeline: false,
+      verticalPlayerSide: "left",
+      verticalBossSide: "right",
+    }),
+  },
+);
 
 const emit = defineEmits<{
   (e: "selectLine", line: ITimelineLine): void;
@@ -69,19 +92,286 @@ function getSkillImage(name: string): string {
   const icon = `/i/${completeIcon(chineseToIcon(name) ?? 405)}.png`;
   return getIconSrcByPath(icon);
 }
+
+function isBossLine(line: ITimelineLine): boolean {
+  return Boolean(line.sync);
+}
+
+function isLineVisible(line: ITimelineLine): boolean {
+  return line.show || (props.displayOptions.showBossTimeline && isBossLine(line));
+}
+
+function formatMmSs(seconds: number): string {
+  const sign = seconds < 0 ? "-" : "";
+  const abs = Math.floor(Math.abs(seconds));
+  const mm = String(Math.floor(abs / 60)).padStart(2, "0");
+  const ss = String(abs % 60).padStart(2, "0");
+  return `${sign}${mm}:${ss}`;
+}
+
+function formatTimelineTime(line: ITimelineLine): string {
+  const { playerTimeDisplayMode, bossTimeDisplayMode, playerTimeFormat, bossTimeFormat } =
+    props.displayOptions;
+  const isBoss = isBossLine(line);
+  const timeDisplayMode = isBoss ? bossTimeDisplayMode : playerTimeDisplayMode;
+  const timeFormat = isBoss ? bossTimeFormat : playerTimeFormat;
+  if (timeDisplayMode === "fixed") {
+    if (timeFormat === "mmss") {
+      return formatMmSs(line.time);
+    }
+    return Number.isInteger(line.time) ? String(line.time) : line.time.toFixed(1);
+  }
+  const remaining = line.time - props.runtime;
+  if (timeFormat === "mmss") {
+    return formatMmSs(remaining <= 0 ? 0 : remaining);
+  }
+  return remaining.toFixed(1);
+}
+
+const VERTICAL_TRACK_HEIGHT = 440;
+
+const verticalMetrics = computed(() => {
+  const rawFont = Number(props.showStyle["--font-size"] ?? 16);
+  const fontSize = Math.max(12, Math.round(rawFont));
+  const rowHeight = Math.max(26, Math.round(fontSize * 1.65));
+  const iconSize = Math.max(18, rowHeight - 6);
+  const hasMmSsBadge =
+    props.displayOptions.playerTimeFormat === "mmss" ||
+    (props.displayOptions.showBossTimeline && props.displayOptions.bossTimeFormat === "mmss");
+  const badgeWidth = hasMmSsBadge ? 50 : 40;
+  const minGap = rowHeight + 4;
+  const topPad = Math.ceil(rowHeight / 2) + 10;
+  const bottomPad = Math.ceil(rowHeight / 2) + 12;
+  const zeroY = VERTICAL_TRACK_HEIGHT - bottomPad;
+  return {
+    fontSize,
+    rowHeight,
+    iconSize,
+    badgeWidth,
+    badgeHalf: Math.floor(badgeWidth / 2),
+    minGap,
+    topPad,
+    zeroY,
+    spanY: zeroY - topPad,
+  };
+});
+
+const verticalSides = computed(() => {
+  const playerSide = props.displayOptions.verticalPlayerSide ?? "left";
+  const bossSide = props.displayOptions.verticalBossSide ?? "right";
+
+  const hasLeft =
+    playerSide === "left" || (props.displayOptions.showBossTimeline && bossSide === "left");
+  const hasRight =
+    playerSide === "right" || (props.displayOptions.showBossTimeline && bossSide === "right");
+
+  const trackLayout: "right-track" | "left-track" | "center-track" =
+    hasLeft && hasRight ? "center-track" : hasRight ? "left-track" : "right-track";
+
+  return {
+    playerSide,
+    bossSide,
+    trackLayout,
+  };
+});
+
+interface VerticalTimelineItem {
+  index: number;
+  line: ITimelineLine;
+  fragments: ActionFragment[];
+  remaining: number;
+  y: number;
+  height: number;
+  side: TimelineHorizontalSide;
+  isBoss: boolean;
+  upcoming: boolean;
+  passed: boolean;
+  fade: boolean;
+  overflowTop: boolean;
+  countdownText: string;
+}
+
+function estimateTextWidth(text: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of text) {
+    width += ch.charCodeAt(0) <= 0x7f ? fontSize * 0.58 : fontSize;
+  }
+  return width;
+}
+
+function estimateVerticalItemHeight(
+  fragments: ActionFragment[],
+  contentMaxWidth: number,
+  metrics: { fontSize: number; iconSize: number; rowHeight: number },
+): number {
+  if (!fragments.length) return metrics.rowHeight;
+  let totalWidth = 0;
+  let visibleCount = 0;
+  for (const fragment of fragments) {
+    if (fragment.type === "action") {
+      totalWidth += metrics.iconSize;
+      visibleCount += 1;
+      if (fragment.repeat && fragment.content) {
+        totalWidth += 4 + estimateTextWidth(fragment.content, metrics.fontSize);
+      }
+    } else if (fragment.content) {
+      totalWidth += estimateTextWidth(fragment.content, metrics.fontSize);
+      visibleCount += 1;
+    }
+  }
+  if (visibleCount > 1) {
+    totalWidth += (visibleCount - 1) * 4;
+  }
+  if (totalWidth * 1.04 <= contentMaxWidth) {
+    return metrics.rowHeight;
+  }
+  const lines = Math.min(3, Math.ceil((totalWidth * 1.04) / Math.max(40, contentMaxWidth)));
+  const lineHeight = Math.max(metrics.iconSize, Math.round(metrics.fontSize * 1.2));
+  return Math.max(metrics.rowHeight, lines * lineHeight + (lines - 1) * 2 + 6);
+}
+
+// 竖条模式：按线性时间比例排布，仅在集中事件间距不足时自底向上防重叠推挤
+const verticalItems = computed<VerticalTimelineItem[]>(() => {
+  if (props.viewMode !== "vertical") return [];
+  const { config, runtime, showStyle } = props;
+  const trasDuration = Number(showStyle["--tras-duration"] ?? 1);
+  const duration = Math.max(1, config.verticalDisplayDuration ?? 25);
+  const { fontSize, iconSize, badgeWidth, badgeHalf, topPad, zeroY, spanY, rowHeight } =
+    verticalMetrics.value;
+  const { playerSide, bossSide, trackLayout } = verticalSides.value;
+  const timelineWidth = Math.max(160, Number(showStyle["--timeline-width"] ?? 360));
+  const contentMaxWidth =
+    trackLayout === "center-track"
+      ? timelineWidth / 2 - badgeHalf - 10 - 14
+      : timelineWidth - badgeWidth - 10 - 14;
+
+  const visible = renderedLines.value
+    .map((entry, index) => ({
+      index,
+      line: entry.line,
+      fragments: entry.fragments,
+      remaining: entry.line.time - runtime,
+    }))
+    .filter(
+      (item) =>
+        isLineVisible(item.line) &&
+        item.remaining > 0 - config.hold - trasDuration &&
+        item.remaining <= duration,
+    );
+
+  // 剩余时间越小越靠近底部 0s 基准线；同时间按原始行序排列
+  visible.sort((a, b) => a.remaining - b.remaining || a.index - b.index);
+
+  let prevTopWithGap: number | null = null;
+  const result: VerticalTimelineItem[] = [];
+
+  for (const item of visible) {
+    const itemHeight = estimateVerticalItemHeight(item.fragments, contentMaxWidth, {
+      fontSize,
+      iconSize,
+      rowHeight,
+    });
+    const clampedRemaining = Math.max(0, Math.min(item.remaining, duration));
+    const ratio = clampedRemaining / duration;
+    const idealY = zeroY - ratio * spanY;
+    const y: number =
+      prevTopWithGap === null ? idealY : Math.min(idealY, prevTopWithGap - itemHeight / 2);
+    prevTopWithGap = y - itemHeight / 2 - 4;
+
+    const boss = isBossLine(item.line);
+
+    result.push({
+      index: item.index,
+      line: item.line,
+      fragments: item.fragments,
+      remaining: item.remaining,
+      y,
+      height: itemHeight,
+      side: boss ? bossSide : playerSide,
+      isBoss: boss,
+      upcoming: item.remaining <= config.discoloration,
+      passed: item.remaining <= 0,
+      fade: item.remaining <= 0 - config.hold,
+      overflowTop: y < topPad - itemHeight / 2,
+      countdownText: formatTimelineTime(item.line),
+    });
+  }
+
+  // 还原为按原始 index 排序，保证 DOM 节点顺序稳定
+  result.sort((a, b) => a.index - b.index);
+  return result;
+});
 </script>
 
 <template>
-  <ul v-if="renderedLines.length" class="loadedTimelines" :style="showStyle">
+  <div
+    v-if="viewMode === 'vertical' && renderedLines.length"
+    class="vertical-timeline"
+    :class="verticalSides.trackLayout"
+    :style="[
+      showStyle,
+      {
+        height: `${VERTICAL_TRACK_HEIGHT}px`,
+        '--v-font-size': `${verticalMetrics.fontSize}px`,
+        '--v-row-height': `${verticalMetrics.rowHeight}px`,
+        '--v-icon-size': `${verticalMetrics.iconSize}px`,
+        '--v-badge-width': `${verticalMetrics.badgeWidth}px`,
+        '--v-badge-half': `${verticalMetrics.badgeHalf}px`,
+      },
+    ]"
+  >
+    <div class="v-track" />
+    <div class="v-zero-mark" :style="{ top: `${verticalMetrics.zeroY}px` }" />
+    <div
+      v-for="item in verticalItems"
+      :key="item.index"
+      class="v-item"
+      :class="{
+        'side-left': item.side === 'left',
+        'side-right': item.side === 'right',
+        'is-boss': item.isBoss,
+        upcoming: item.upcoming,
+        passed: item.passed,
+        fade: item.fade,
+        'overflow-top': item.overflowTop,
+        'is-interactive': interactive && item.line.lineNumber,
+      }"
+      :style="{
+        transform: `translate3d(0, ${Math.round(item.y - item.height / 2)}px, 0)`,
+      }"
+      @click="handleLineClick(item.line)"
+    >
+      <div class="v-content">
+        <div class="v-fragments">
+          <template v-for="(fragment, fIdx) in item.fragments" :key="fIdx">
+            <template v-if="fragment.type === 'action'">
+              <div class="v-skill-icon">
+                <img
+                  :src="getSkillImage(fragment.content)"
+                  loading="lazy"
+                  @error="handleImgError"
+                />
+              </div>
+              <span v-if="fragment.repeat" class="v-action-text">{{ fragment.content }}</span>
+            </template>
+            <span v-else class="v-action-text">{{ fragment.content }}</span>
+          </template>
+        </div>
+      </div>
+      <div class="v-badge">{{ item.countdownText }}</div>
+    </div>
+  </div>
+  <ul v-else-if="renderedLines.length" class="loadedTimelines" :style="showStyle">
     <li
       v-for="({ line: item, fragments }, index) in renderedLines"
       v-show="
-        item.show &&
+        isLineVisible(item) &&
         item.time - runtime > 0 - config.hold - showStyle['--tras-duration'] &&
-        item.time - runtime <= config.displayDuration
+        item.time - runtime <= (config.displayDuration ?? 120)
       "
       :key="index"
       :class="{
+        'is-boss': isBossLine(item),
         upcoming: item.time - runtime <= config.discoloration,
         fade: item.time - runtime <= 0 - config.hold,
         passed: item.time - runtime <= 0,
@@ -92,7 +382,7 @@ function getSkillImage(name: string): string {
     >
       <aside
         :style="{
-          right: `${Math.max((item.time - runtime) / config.displayDuration, 0) * 100}%`,
+          right: `${Math.max((item.time - runtime) / (config.displayDuration ?? 120), 0) * 100}%`,
         }"
       />
       <section>
@@ -111,7 +401,7 @@ function getSkillImage(name: string): string {
             <span v-else class="action-text">{{ fragment.content }}</span>
           </template>
         </span>
-        <span class="countdown">{{ (item.time - runtime).toFixed(1) }}</span>
+        <span class="countdown">{{ formatTimelineTime(item) }}</span>
       </section>
     </li>
   </ul>
@@ -306,6 +596,275 @@ $trasDuration: 1;
         }
       }
     }
+  }
+}
+
+.vertical-timeline {
+  position: relative;
+  zoom: var(--timeline-zoom, 1);
+  width: calc(1px * var(--timeline-width, $timelineWitdh));
+  min-width: 160px;
+  font-family:
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "PingFang SC",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: #ffffff;
+  overflow: hidden;
+  user-select: none;
+
+  .v-track {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    right: calc(4px + var(--v-badge-half, 20px) - 1px);
+    width: 2px;
+    z-index: 0;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      rgba(100, 116, 139, 0.55) 10%,
+      rgba(100, 116, 139, 0.65) 90%,
+      transparent
+    );
+    pointer-events: none;
+  }
+
+  .v-zero-mark {
+    position: absolute;
+    right: 2px;
+    width: calc(var(--v-badge-width, 40px) + 4px);
+    height: 1px;
+    z-index: 0;
+    background: rgba(245, 158, 11, 0.5);
+    pointer-events: none;
+  }
+
+  &.left-track {
+    .v-track {
+      right: auto;
+      left: calc(4px + var(--v-badge-half, 20px) - 1px);
+    }
+
+    .v-zero-mark {
+      right: auto;
+      left: 2px;
+    }
+
+    .v-item {
+      flex-direction: row-reverse;
+      justify-content: flex-end;
+      padding-right: 0;
+      padding-left: 4px;
+    }
+
+    .v-content {
+      justify-content: flex-start;
+    }
+
+    .v-fragments {
+      justify-content: flex-start;
+    }
+  }
+
+  &.center-track {
+    .v-track {
+      right: auto;
+      left: calc(50% - 1px);
+    }
+
+    .v-zero-mark {
+      right: auto;
+      left: calc(50% - var(--v-badge-half, 20px) - 2px);
+    }
+
+    .v-item {
+      padding: 0;
+
+      .v-badge {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+      }
+
+      .v-content {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        max-width: calc(50% - var(--v-badge-half, 20px) - 10px);
+      }
+
+      &.side-left .v-content {
+        right: calc(50% + var(--v-badge-half, 20px) + 6px);
+        justify-content: flex-end;
+
+        .v-fragments {
+          justify-content: flex-end;
+        }
+      }
+
+      &.side-right .v-content {
+        left: calc(50% + var(--v-badge-half, 20px) + 6px);
+        justify-content: flex-start;
+
+        .v-fragments {
+          justify-content: flex-start;
+        }
+      }
+    }
+  }
+
+  .v-item {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    min-height: var(--v-row-height, 28px);
+    height: auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-right: 4px;
+    transition: opacity calc(var(--tras-duration, 1) * 0.35s) ease;
+
+    &.is-interactive {
+      cursor: pointer;
+
+      &:hover .v-badge {
+        border-color: #60a5fa;
+      }
+    }
+
+    &.is-boss {
+      .v-content {
+        border-color: rgba(56, 189, 248, 0.35);
+        background: rgba(16, 28, 42, 0.85);
+      }
+
+      .v-badge {
+        border-color: #0284c7;
+        color: #bae6fd;
+      }
+    }
+
+    &.upcoming {
+      font-weight: 600;
+
+      .v-content {
+        opacity: 1;
+        background: rgba(20, 24, 34, 0.92);
+        border-color: rgba(245, 158, 11, 0.45);
+        color: #ffffff;
+      }
+
+      .v-badge {
+        background: #2d2010;
+        border-color: #f59e0b;
+        color: #fde68a;
+        box-shadow: 0 0 6px rgba(245, 158, 11, 0.38);
+      }
+    }
+
+    &.passed {
+      .v-content {
+        border-color: rgba(239, 68, 68, 0.55);
+      }
+
+      .v-badge {
+        background: #2e1418;
+        border-color: #ef4444;
+        color: #fecaca;
+        box-shadow: 0 0 6px rgba(239, 68, 68, 0.4);
+      }
+    }
+
+    &.fade {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    &.overflow-top {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .v-content {
+    flex: 0 1 auto;
+    max-width: calc(100% - var(--v-badge-width, 40px) - 10px);
+    min-width: 0;
+    min-height: calc(var(--v-row-height, 28px) - 2px);
+    height: auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: rgba(18, 22, 30, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    opacity: clamp(0.45, var(--opacity, 0.65), 1);
+    font-size: var(--v-font-size, 16px);
+    line-height: 1.2;
+    color: #f1f5f9;
+    transition:
+      opacity calc(var(--tras-duration, 1) * 0.35s) ease,
+      border-color calc(var(--tras-duration, 1) * 0.35s) ease;
+  }
+
+  .v-fragments {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px 4px;
+  }
+
+  .v-action-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .v-skill-icon {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--v-icon-size, 20px);
+    height: var(--v-icon-size, 20px);
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: 3px;
+    }
+  }
+
+  .v-badge {
+    flex-shrink: 0;
+    width: var(--v-badge-width, 40px);
+    height: calc(var(--v-row-height, 28px) - 2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    background: #1c2331;
+    border: 1px solid #475569;
+    color: #cbd5e1;
+    font-size: max(12px, calc(var(--v-font-size, 16px) - 2px));
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   }
 }
 </style>

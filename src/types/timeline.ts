@@ -43,24 +43,100 @@ export interface ITimelineLine {
   lineNumber?: number;
 }
 
-export enum TimelineConfigEnum {
-  显示范围 = "displayDuration",
-  变色时间 = "discoloration",
-  零后持续 = "hold",
-  战前准备 = "preBattle",
-  TTS提前量 = "ttsAdvance",
+export type TimelineConfigKey =
+  | "displayDuration"
+  | "verticalDisplayDuration"
+  | "discoloration"
+  | "hold"
+  | "preBattle"
+  | "ttsAdvance";
+
+export type ShowStyleKey =
+  | "--timeline-zoom"
+  | "--timeline-width"
+  | "--normal-scale"
+  | "--up-coming-scale"
+  | "--font-size"
+  | "--tras-duration"
+  | "--opacity";
+
+export type TimelineViewMode = "list" | "vertical";
+export type TimelineTimeDisplayMode = "remaining" | "fixed";
+export type TimelineTimeFormat = "seconds" | "mmss";
+export type TimelineHorizontalSide = "left" | "right";
+
+export interface TimelineDisplayOptions {
+  playerTimeDisplayMode: TimelineTimeDisplayMode;
+  bossTimeDisplayMode: TimelineTimeDisplayMode;
+  playerTimeFormat: TimelineTimeFormat;
+  bossTimeFormat: TimelineTimeFormat;
+  showBossTimeline: boolean;
+  verticalPlayerSide?: TimelineHorizontalSide;
+  verticalBossSide?: TimelineHorizontalSide;
 }
 
-export type TimelineConfigTranslate = Record<TimelineConfigEnum, string>;
-export type TimelineConfigValues = Record<TimelineConfigEnum, number>;
-export type ShowStyleTranslate = Record<ShowStyleConfigEnum, string>;
-export type ShowStyle = Record<ShowStyleConfigEnum, number>;
-export enum ShowStyleConfigEnum {
-  总缩放 = "--timeline-zoom",
-  总宽度 = "--timeline-width",
-  未到来缩放 = "--normal-scale",
-  即将到来缩放 = "--up-coming-scale",
-  字体尺寸 = "--font-size",
-  动画时间 = "--tras-duration",
-  未到来不透明度 = "--opacity",
+export type ListDisplayOptions = Omit<
+  TimelineDisplayOptions,
+  "verticalPlayerSide" | "verticalBossSide"
+>;
+
+export interface VerticalDisplayOptions extends TimelineDisplayOptions {
+  verticalPlayerSide: TimelineHorizontalSide;
+  verticalBossSide: TimelineHorizontalSide;
 }
+
+export interface TimelineConfigMetaItem {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface TimelineConfigValues {
+  displayDuration?: number;
+  verticalDisplayDuration?: number;
+  discoloration: number;
+  hold: number;
+  preBattle: number;
+  ttsAdvance: number;
+}
+
+export interface ListTimelineConfigValues extends TimelineConfigValues {
+  displayDuration: number;
+}
+
+export interface VerticalTimelineConfigValues extends TimelineConfigValues {
+  verticalDisplayDuration: number;
+}
+
+export interface ShowStyle {
+  "--timeline-zoom": number;
+  "--timeline-width": number;
+  "--font-size": number;
+  "--opacity": number;
+  "--tras-duration": number;
+  "--normal-scale"?: number;
+  "--up-coming-scale"?: number;
+}
+
+export interface ListShowStyle extends ShowStyle {
+  "--normal-scale": number;
+  "--up-coming-scale": number;
+}
+
+export type VerticalShowStyle = ShowStyle;
+
+export interface TimelineViewSettingsMap {
+  list: {
+    configValues: ListTimelineConfigValues;
+    showStyle: ListShowStyle;
+    displayOptions: ListDisplayOptions;
+  };
+  vertical: {
+    configValues: VerticalTimelineConfigValues;
+    showStyle: VerticalShowStyle;
+    displayOptions: VerticalDisplayOptions;
+  };
+}
+
+export type TimelineViewSettings = TimelineViewSettingsMap[TimelineViewMode];

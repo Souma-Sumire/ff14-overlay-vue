@@ -899,15 +899,7 @@ const handleBroadcastMessage: EventMap["BroadcastMessage"] = (e) => {
     keepRetrying = false;
     loading.close();
 
-    const data = (e.msg as { data: typeof timelineStore.$state }).data;
-
-    for (const v of data.allTimelines) {
-      timelineStore.normalizeTimeline(v);
-    }
-
-    timelineStore.allTimelines = data.allTimelines;
-    timelineStore.configValues = data.configValues;
-    timelineStore.showStyle = data.showStyle;
+    timelineStore.applySyncedData(e.msg.data);
     timelineStore.saveTimelineSettings();
 
     ElMessage.closeAll();
@@ -953,9 +945,8 @@ function fflogsImportClick() {
   showFFlogsDialog.value = true;
 }
 
-function saveSettingsChanges(settings: typeof timelineStore) {
-  timelineStore.configValues = settings.configValues;
-  timelineStore.showStyle = settings.showStyle;
+function saveSettingsChanges() {
+  timelineStore.saveTimelineSettings();
 }
 
 function copyToClipboardWithMsg(text: string, successMsg = "复制成功", errorMsg = "复制失败") {
@@ -1047,8 +1038,8 @@ onMounted(() => {
   watch(
     [
       () => timelineStore.allTimelines,
-      () => timelineStore.configValues,
-      () => timelineStore.showStyle,
+      () => timelineStore.viewMode,
+      () => timelineStore.viewSettings,
     ],
     () => {
       if (!showSettings.value) {
@@ -1644,12 +1635,17 @@ init();
                 定位到光标行
               </el-button>
             </div>
-            <div class="preview-canvas">
+            <div
+              class="preview-canvas"
+              :class="{ 'is-vertical': timelineStore.viewMode === 'vertical' }"
+            >
               <timeline-timeline-show
                 :config="timelineStore.configValues"
                 :lines="parsedTimelineLines"
                 :runtime="simulatedCombatTime"
                 :show-style="timelineStore.showStyle"
+                :view-mode="timelineStore.viewMode"
+                :display-options="timelineStore.displayOptions"
                 interactive
                 @select-line="handlePreviewSelectLine"
               />
@@ -2327,12 +2323,12 @@ init();
 }
 
 .timeline-code-editor-wrap {
-  height: clamp(320px, 46vh, 480px);
+  height: clamp(340px, 54vh, 520px);
   min-width: 0;
 }
 
 .preview-canvas {
-  height: clamp(320px, 46vh, 480px);
+  height: clamp(340px, 54vh, 520px);
   max-width: 420px;
   padding: 10px;
   box-sizing: border-box;
@@ -2340,6 +2336,15 @@ init();
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 4px;
   overflow: auto;
+
+  &.is-vertical {
+    min-width: 300px;
+    max-width: min(540px, 46vw);
+
+    > * {
+      margin: 0 auto;
+    }
+  }
 }
 
 .editor-footer {

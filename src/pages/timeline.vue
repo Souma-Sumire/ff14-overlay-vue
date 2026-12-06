@@ -293,13 +293,7 @@ const handleBroadcastMessage: EventMap["BroadcastMessage"] = (e) => {
   }
   const msg = e.msg as { type: string; data?: any };
   if (msg.type === "post") {
-    const data = (msg as { data: typeof timelineStore.$state }).data;
-    for (const v of data.allTimelines) {
-      timelineStore.normalizeTimeline(v);
-    }
-    timelineStore.allTimelines = data.allTimelines;
-    timelineStore.configValues = data.configValues;
-    timelineStore.showStyle = data.showStyle;
+    timelineStore.applySyncedData(msg.data);
     timelineStore.saveTimelineSettings();
     ElMessage.closeAll();
     ElMessage({
@@ -418,6 +412,8 @@ onUnmounted(() => {
         :lines="timelinePageData.loadedTimeline"
         :runtime="runtimeTimeSeconds"
         :show-style="timelineStore.showStyle"
+        :view-mode="timelineStore.viewMode"
+        :display-options="timelineStore.displayOptions"
       />
       <div v-if="dev" class="dev-toolbar">
         <button type="button" @click="getTimeline()">获取时间轴</button>
