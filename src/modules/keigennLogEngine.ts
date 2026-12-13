@@ -645,10 +645,11 @@ export class KeigennLogEngine {
     const startTime = Date.now() - durationMs;
     const key = String(startTime);
     const cur = this.encounters[0]!;
+    let created = false;
     if (cur.builder.data.count !== 0) {
       const next = this.createEmptyActiveEncounter(key, startTime);
       this.encounters.unshift(next);
-      this.onEncounterCreated?.(next);
+      created = true;
     } else {
       cur.skillHistory = this.createSkillHistorySeed();
       this.currentRosterIdx = -1;
@@ -662,6 +663,7 @@ export class KeigennLogEngine {
     active.builder.data.combatStartMs = startTime;
     active.builder.data.povId = this.povId;
     this.combatTimeStamp = startTime;
+    if (created) this.onEncounterCreated?.(active);
     return active;
   }
 
@@ -2074,10 +2076,11 @@ export class KeigennLogEngine {
         if (this.combatTimeStamp > 0) return;
         const key = text.slice(fStart[1]!, fEnd[1]!);
         const cur = this.encounters[0]!;
+        let created = false;
         if (cur.builder.data.count !== 0) {
           const next = this.createEmptyActiveEncounter(key, timestamp);
           this.encounters.unshift(next);
-          this.onEncounterCreated?.(next);
+          created = true;
         } else {
           cur.skillHistory = this.createSkillHistorySeed();
           this.currentRosterIdx = -1;
@@ -2090,6 +2093,7 @@ export class KeigennLogEngine {
         active.key = key;
         active.builder.data.combatStartMs = timestamp;
         active.builder.data.povId = this.povId;
+        if (created) this.onEncounterCreated?.(active);
         return;
       }
       this.stopCombat(timestamp);

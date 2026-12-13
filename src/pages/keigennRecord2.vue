@@ -112,6 +112,17 @@ const actionKey = computed<"action" | "actionCN">(() =>
 );
 
 const loading = ref(false);
+let loadingCount = 0;
+
+function beginLoading() {
+  loadingCount++;
+  loading.value = true;
+}
+
+function endLoading() {
+  loadingCount = Math.max(0, loadingCount - 1);
+  loading.value = loadingCount > 0;
+}
 
 const SCALE_CSS_VAR = "--keigenn-record2-scale";
 
@@ -196,6 +207,7 @@ const activeEncounterVersion = ref(0);
 let liveFlushRafId: number | null = null;
 let stopCombatPersistenceTimer: number | null = null;
 const pendingStopCombatEncounters = new Map<string, Encounter>();
+const loadingDetailPromises = new Map<string, Promise<void>>();
 let importWorker: Worker | null = null;
 let importRequestSeq = 0;
 
@@ -217,9 +229,14 @@ function createEmptyEncounter(key = "init", timestamp = -1): Encounter {
 
 const select = ref(0);
 const data = shallowRef<Encounter[]>([createEmptyEncounter()]);
-const selectedEncounter = computed(() => data.value[select.value]);
+// data 元素使用 markRaw 且会原地回填 columnar/skillHistory，直接派生字段避免 computed 因引用未变而跳过更新
+const selectedColumnar = computed(() => data.value[select.value]?.columnar);
+const selectedSkillHistory = computed(() => data.value[select.value]?.skillHistory);
+const activeEncounterIndex = computed(() =>
+  isPush.value ? Math.max(0, data.value.length - 1) : 0,
+);
 const selectedEncounterVersion = computed(() =>
-  select.value === 0 ? activeEncounterVersion.value : 0,
+  select.value === activeEncounterIndex.value ? activeEncounterVersion.value : 0,
 );
 
 const db = useIndexedDB<Encounter>(STORAGE_KEY, { hasMetadataStore: true });
@@ -229,7 +246,7 @@ function scheduleLiveTableFlush() {
   liveFlushRafId = requestAnimationFrame(() => {
     liveFlushRafId = null;
     activeEncounterVersion.value++;
-    if (isPush.value && select.value === 0) {
+    if (isPush.value && select.value === activeEncounterIndex.value) {
       nextTick(() => tableRef.value?.scrollToBottom());
     }
   });
@@ -267,6 +284,34 @@ function findActiveEncounterEntry(enc: {
   return first.key === "init" ? first : last.key === "init" ? last : undefined;
 }
 
+function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveEncounter"]>): {
+  entry: Encounter;
+  created: boolean;
+} {
+  const existing = findActiveEncounterEntry(enc);
+  if (existing) {
+    return { entry: existing, created: false };
+  }
+  const entry: Encounter = markRaw({
+    key: enc.key,
+    zoneName: enc.zoneName,
+    duration: enc.duration,
+    timestamp: enc.timestamp,
+    formatVersion: 2,
+    rowCount: enc.builder.data.count,
+    columnar: enc.builder.data,
+    skillHistory: enc.skillHistory,
+  });
+  if (isPush.value) {
+    data.value.push(entry);
+    select.value = data.value.length - 1;
+  } else {
+    data.value.unshift(entry);
+    select.value = 0;
+  }
+  return { entry, created: true };
+}
+
 const engine = new KeigennLogEngine(
   trackedSkillsMeta,
   {
@@ -277,37 +322,26 @@ const engine = new KeigennLogEngine(
   },
   {
     onEncounterCreated(enc) {
-      const entry: Encounter = markRaw({
-        key: enc.key,
-        zoneName: enc.zoneName,
-        duration: enc.duration,
-        timestamp: enc.timestamp,
-        formatVersion: 2,
-        rowCount: enc.builder.data.count,
-        columnar: enc.builder.data,
-        skillHistory: enc.skillHistory,
-      });
-      if (isPush.value) {
-        data.value.push(entry);
-        select.value = data.value.length - 1;
-      } else {
-        data.value.unshift(entry);
-        select.value = 0;
-      }
+      const { entry } = ensureActiveEncounterEntry(enc);
+      syncActiveEncounterHeader(enc, entry);
+      const idx = data.value.indexOf(entry);
+      if (idx !== -1) select.value = idx;
       activeEncounterVersion.value++;
       triggerRef(data);
     },
     onRowAppended(enc) {
-      const target = findActiveEncounterEntry(enc);
-      if (!target) return;
+      const { entry: target, created } = ensureActiveEncounterEntry(enc);
       const metadataChanged =
-        target.key !== enc.key || target.zoneName !== enc.zoneName || !target.columnar;
+        created || target.key !== enc.key || target.zoneName !== enc.zoneName || !target.columnar;
       syncActiveEncounterHeader(enc, target);
       if (metadataChanged) triggerRef(data);
       scheduleLiveTableFlush();
     },
     onEncounterFinished(enc) {
-      const target = findActiveEncounterEntry(enc);
+      const target =
+        enc.builder.data.count > 0
+          ? ensureActiveEncounterEntry(enc).entry
+          : findActiveEncounterEntry(enc);
       if (target) {
         syncActiveEncounterHeader(enc, target);
       }
@@ -481,20 +515,32 @@ async function loadEncounterDetail(index: number) {
   if (!encounter || encounter.key === "init") return;
   if (encounter.columnar && encounter.columnar.count > 0) return;
 
-  loading.value = true;
-  try {
-    const detail = await db.get(encounter.key);
-    if (detail?.formatVersion === 2 && detail.columnar) {
-      encounter.columnar = detail.columnar;
-      encounter.skillHistory = detail.skillHistory;
-      encounter.rowCount = detail.columnar.count;
-      triggerRef(data);
-    }
-  } catch (e) {
-    console.error("Failed to load encounter details for key " + encounter.key, e);
-  } finally {
-    loading.value = false;
+  const existingPromise = loadingDetailPromises.get(encounter.key);
+  if (existingPromise) {
+    await existingPromise;
+    return;
   }
+
+  const task = (async () => {
+    beginLoading();
+    try {
+      const detail = await db.get(encounter.key);
+      if (detail?.formatVersion === 2 && detail.columnar) {
+        encounter.columnar = detail.columnar;
+        encounter.skillHistory = detail.skillHistory;
+        encounter.rowCount = detail.columnar.count;
+        triggerRef(data);
+      }
+    } catch (e) {
+      console.error("Failed to load encounter details for key " + encounter.key, e);
+    } finally {
+      loadingDetailPromises.delete(encounter.key);
+      endLoading();
+    }
+  })();
+
+  loadingDetailPromises.set(encounter.key, task);
+  await task;
 }
 
 watch(select, async (newVal) => {
@@ -552,7 +598,9 @@ async function loadStorage() {
         data.value = result.map((v) => markRaw(v));
 
         if (data.value.length > 0) {
-          await loadEncounterDetail(0);
+          const defaultIdx = isPush.value ? data.value.length - 1 : 0;
+          select.value = defaultIdx;
+          await loadEncounterDetail(defaultIdx);
         }
       }
     }
@@ -610,12 +658,10 @@ onMounted(async () => {
       e.Encounter?.duration || "00:00",
     );
     if (!active) return;
-    const target = findActiveEncounterEntry(active);
-    if (target) {
-      syncActiveEncounterHeader(active, target);
-      const idx = data.value.indexOf(target);
-      if (idx !== -1) select.value = idx;
-    }
+    const { entry: target } = ensureActiveEncounterEntry(active);
+    syncActiveEncounterHeader(active, target);
+    const idx = data.value.indexOf(target);
+    if (idx !== -1) select.value = idx;
     triggerRef(data);
   }) as any);
 });
@@ -632,29 +678,11 @@ function clickMinimize() {
 
 function test() {
   const active = engine.appendTestRow();
-  const target = findActiveEncounterEntry(active);
-  if (!target || target.key !== active.key) {
-    const entry = markRaw({
-      key: active.key,
-      zoneName: active.zoneName,
-      duration: active.duration,
-      timestamp: active.timestamp,
-      formatVersion: 2 as const,
-      rowCount: active.builder.data.count,
-      columnar: active.builder.data,
-      skillHistory: active.skillHistory,
-    });
-    if (isPush.value) {
-      data.value.push(entry);
-      select.value = data.value.length - 1;
-    } else {
-      data.value.unshift(entry);
-      select.value = 0;
-    }
-    triggerRef(data);
-  } else {
-    syncActiveEncounterHeader(active, target);
-  }
+  const { entry: target } = ensureActiveEncounterEntry(active);
+  syncActiveEncounterHeader(active, target);
+  const idx = data.value.indexOf(target);
+  if (idx !== -1) select.value = idx;
+  triggerRef(data);
   activeEncounterVersion.value++;
 }
 
@@ -787,7 +815,7 @@ async function processLogFiles(files: FileList | null) {
   if (!files || files.length === 0) return;
 
   clearScheduledStopCombatPersistence();
-  loading.value = true;
+  beginLoading();
   const instance = ElLoading.service({
     fullscreen: true,
     text: t("testLog.loading"),
@@ -802,12 +830,12 @@ async function processLogFiles(files: FileList | null) {
 
     engine.resetAll();
     engine.importPersistentState(persistentState);
-    select.value = 0;
     data.value = valid.length > 0 ? valid : [createEmptyEncounter()];
+    select.value = isPush.value ? data.value.length - 1 : 0;
     activeEncounterVersion.value++;
     triggerRef(data);
 
-    loading.value = false;
+    endLoading();
     instance.close();
 
     savePersistentData(persistentState);
@@ -816,7 +844,7 @@ async function processLogFiles(files: FileList | null) {
     });
   } catch (e) {
     console.error("Failed to import log files:", e);
-    loading.value = false;
+    endLoading();
     instance.close();
   } finally {
     if (browserFileInputRef.value) browserFileInputRef.value.value = "";
@@ -1438,8 +1466,8 @@ function handleWrapperContextmenu(e: MouseEvent) {
         <main v-show="!minimize" style="height: 100%">
           <KeigennRecord2Table
             ref="tableRef"
-            :columnar="selectedEncounter?.columnar"
-            :skill-history="selectedEncounter?.skillHistory"
+            :columnar="selectedColumnar"
+            :skill-history="selectedSkillHistory"
             :version="selectedEncounterVersion"
             :action-key="actionKey"
             :only-death="onlyDeath"
