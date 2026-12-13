@@ -40,7 +40,7 @@ import {
   resolveRowKeySkills,
 } from "@/utils/keigennRecord2";
 import Util from "@/utils/util";
-import { EMPTY_IMAGE } from "@/utils/xivapi";
+import { EMPTY_IMAGE, handleImgError } from "@/utils/xivapi";
 import AmountDetailView from "./AmountDetailView.vue";
 import DeathRecapView from "./DeathRecapView.vue";
 import FilterHeader from "./FilterHeader.vue";
@@ -932,7 +932,14 @@ function handleJobImgError(e: Event) {
 }
 
 function getRowFlagText(rowData: RowVO): string {
-  if (rowData.effect === "damage done" || rowData.type === "heal") return "";
+  if (
+    rowData.effect === "damage done" ||
+    rowData.type === "heal" ||
+    rowData.type === "death" ||
+    rowData.effect === "death"
+  ) {
+    return "";
+  }
   return t(`keigennRecord.${rowData.effect}`);
 }
 
