@@ -35,6 +35,7 @@ import {
   ElDescriptions,
   ElDescriptionsItem,
   ElInput,
+  ElLoadingDirective as vLoading,
   ElPopover,
   ElSwitch,
 } from "element-plus";

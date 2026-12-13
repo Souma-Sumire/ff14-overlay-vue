@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { EventMap } from "../../cactbot/types/event";
-import moment from "moment";
 import { useWebSocket } from "@/composables/useWebSocket";
 import { addOverlayListener } from "../../cactbot/resources/overlay_plugin_api";
 import { ref } from "vue";
@@ -32,10 +31,10 @@ if (mode === "combat" || mode === "both") {
     if (gameActiveTime.value > 0) {
       const currentTime = Date.now();
       const milliseconds = currentTime - gameActiveTime.value;
-      const duration = moment.duration(milliseconds);
-      const minutes = duration.minutes();
-      const seconds = duration.seconds();
-      const millisecondsString = duration.milliseconds().toString().padStart(3, "0");
+      const totalSeconds = Math.floor(milliseconds / 1000);
+      const minutes = Math.floor(totalSeconds / 60) % 60;
+      const seconds = totalSeconds % 60;
+      const millisecondsString = (milliseconds % 1000).toString().padStart(3, "0");
       gameCombatTime.value = `${minutes < 10 ? "0" : ""}${minutes}:${seconds < 10 ? "0" : ""}${seconds}<small>.${millisecondsString}</small>`;
     }
     requestAnimationFrame(update);

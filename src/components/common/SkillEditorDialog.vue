@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ElButton, ElDialog, ElPopconfirm } from "element-plus";
+import { ElButton, ElDialog, ElLoadingDirective as vLoading, ElPopconfirm } from "element-plus";
 
 interface PrimaryActionConfig {
   show?: boolean;

@@ -50,6 +50,7 @@ import {
   ElInput,
   ElInputNumber,
   ElLink,
+  ElLoadingDirective as vLoading,
   ElMain,
   ElPopover,
   ElRow,

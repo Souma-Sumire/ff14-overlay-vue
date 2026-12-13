@@ -1,8 +1,20 @@
-import { ElMessageBox } from "element-plus";
 import { onMounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import actWS from "@/assets/actWS.webp";
+import { getInitialLocale, loadLocaleMessages } from "@/utils/getInitialLocale";
 import { callOverlayHandler } from "../../cactbot/resources/overlay_plugin_api";
+
+let messageBoxModulePromise: Promise<(typeof import("element-plus"))["ElMessageBox"]> | null = null;
+
+async function getMessageBox() {
+  if (!messageBoxModulePromise) {
+    messageBoxModulePromise = Promise.all([
+      import("element-plus/es/components/message-box/index.mjs"),
+      import("element-plus/theme-chalk/base.css"),
+      import("element-plus/theme-chalk/el-message-box.css"),
+      import("element-plus/theme-chalk/dark/css-vars.css"),
+    ]).then(([ep]) => ep.ElMessageBox);
+  }
+  return messageBoxModulePromise;
+}
 
 function isIE() {
   const userAgent = window.navigator.userAgent;
@@ -45,7 +57,6 @@ export function useWebSocket({
   addWsParam?: boolean;
   allowWarning?: boolean;
 } = {}) {
-  const { t } = useI18n();
   const wsConnected = ref(undefined as boolean | undefined);
   const userIgnoredWarning = ref(false);
   const useType = ref("overlay" as "overlay" | "websocket");
@@ -81,14 +92,23 @@ export function useWebSocket({
     }, 3000);
   }
 
-  function handleDisconnection() {
+  async function handleDisconnection() {
     if (!userIgnoredWarning.value && allowWarning) {
+      const [ElMessageBox, actWSMod, messages] = await Promise.all([
+        getMessageBox(),
+        import("@/assets/actWS.webp"),
+        loadLocaleMessages(getInitialLocale()),
+      ]);
+      // 异步加载期间若已恢复连接则不弹窗
+      if (wsConnected.value || userIgnoredWarning.value) return;
+
       ElMessageBox.close();
 
-      const message = t("websocket.disconnectMsg", { actWS });
+      const wsLocale = messages.websocket;
+      const message = wsLocale.disconnectMsg.replace("{actWS}", actWSMod.default);
       const title = allowClose
-        ? t("websocket.disconnectTitleCloseable")
-        : t("websocket.disconnectTitleRequired");
+        ? wsLocale.disconnectTitleCloseable
+        : wsLocale.disconnectTitleRequired;
 
       ElMessageBox.alert(message, title, {
         dangerouslyUseHTMLString: true,
@@ -98,7 +118,7 @@ export function useWebSocket({
         closeOnHashChange: false,
         showCancelButton: allowClose,
         showConfirmButton: false,
-        cancelButtonText: t("websocket.ignoreWarningBtn"),
+        cancelButtonText: wsLocale.ignoreWarningBtn,
         buttonSize: "small",
       }).catch(() => {
         userIgnoredWarning.value = true;
@@ -109,18 +129,28 @@ export function useWebSocket({
 
   onMounted(() => {
     if (isIE()) {
-      void ElMessageBox.alert(t("websocket.ieBrowserWarning"), t("websocket.ieBrowserTitle"), {
-        type: "error",
-        showConfirmButton: false,
-        showClose: false,
-      });
+      void Promise.all([getMessageBox(), loadLocaleMessages(getInitialLocale())]).then(
+        ([ElMessageBox, messages]) => {
+          void ElMessageBox.alert(
+            messages.websocket.ieBrowserWarning,
+            messages.websocket.ieBrowserTitle,
+            {
+              type: "error",
+              showConfirmButton: false,
+              showClose: false,
+            },
+          );
+        },
+      );
       return;
     }
     watch(wsConnected, (value) => {
       if (value) {
-        ElMessageBox.close();
+        if (messageBoxModulePromise) {
+          void messageBoxModulePromise.then((ElMessageBox) => ElMessageBox.close());
+        }
       } else {
-        handleDisconnection();
+        void handleDisconnection();
       }
     });
     if (!window.location.href.includes("OVERLAY_WS") && addWsParam) {

@@ -12,6 +12,9 @@ import { completeIcon } from "@/resources/logic/status";
 import { parseAction } from "@/store/timeline";
 import { chineseToIcon } from "@/utils/chineseToIcon";
 import { getIconSrcByPath, handleImgError } from "@/utils/xivapi";
+import { ensureSmartisanFont } from "@/utils/smartisanFont";
+
+ensureSmartisanFont();
 
 const props = withDefaults(
   defineProps<{

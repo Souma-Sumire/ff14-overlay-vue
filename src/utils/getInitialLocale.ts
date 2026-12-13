@@ -1,5 +1,4 @@
 import type { Lang } from "@/types/lang";
-import { useUrlSearchParams } from "@vueuse/core";
 
 const SUPPORTED_LOCALES = ["zhCn", "en", "ja", "zhTw"] as Lang[];
 
@@ -34,9 +33,10 @@ function getBrowserLocale(): Lang {
 }
 
 function getUrlLocale(): Lang | null {
-  const hashParams = useUrlSearchParams("hash");
+  const hashQuery = window.location.hash.split("?")[1] ?? "";
+  const hashParams = new URLSearchParams(hashQuery);
   const searchParams = new URLSearchParams(window.location.search);
-  return normalizeLocale(hashParams.lang?.toString() ?? searchParams.get("lang"));
+  return normalizeLocale(hashParams.get("lang") ?? searchParams.get("lang"));
 }
 
 function getInitialLocale(): Lang {

@@ -3,6 +3,7 @@ import type { Lang } from "@/types/lang";
 import { useStorage } from "@vueuse/core";
 import { onMounted, watch } from "vue";
 import { useLang } from "@/composables/useLang";
+import { SUPPORTED_LOCALES } from "@/utils/getInitialLocale";
 import { ElOption, ElSelect } from "element-plus";
 
 const props = defineProps({
@@ -12,7 +13,7 @@ const props = defineProps({
   },
 });
 
-const { locale, availableLocales } = useLang();
+const { locale, setLang } = useLang();
 
 const languages: Record<string, string> = {
   zhCn: "简体中文",
@@ -24,11 +25,11 @@ const languages: Record<string, string> = {
 const currentLocale = useStorage("user-locale", locale.value as Lang);
 
 watch(currentLocale, (newLocale) => {
-  locale.value = newLocale;
+  void setLang(newLocale);
 });
 
 onMounted(() => {
-  locale.value = currentLocale.value;
+  void setLang(currentLocale.value);
 });
 </script>
 
@@ -58,7 +59,7 @@ onMounted(() => {
         :teleported="props.teleported"
       >
         <el-option
-          v-for="lang in availableLocales"
+          v-for="lang in SUPPORTED_LOCALES"
           :key="lang"
           :value="lang"
           :label="languages[lang]"

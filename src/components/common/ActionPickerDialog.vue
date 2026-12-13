@@ -8,7 +8,13 @@ import {
   normalizeUpgradeActionId,
 } from "@/utils/compareSaveAction";
 import { computed, ref, watch } from "vue";
-import { ElButton, ElCheckbox, ElDialog, ElInput } from "element-plus";
+import {
+  ElButton,
+  ElCheckbox,
+  ElDialog,
+  ElInput,
+  ElLoadingDirective as vLoading,
+} from "element-plus";
 
 export interface ActionPickerGridItem {
   id: number;

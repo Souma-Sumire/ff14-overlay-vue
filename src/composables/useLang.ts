@@ -1,5 +1,5 @@
 import type { CLang, Lang } from "@/types/lang";
-import { getUrlLocale, normalizeLocale } from "@/utils/getInitialLocale";
+import { getUrlLocale, loadLocaleMessages, normalizeLocale } from "@/utils/getInitialLocale";
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -9,14 +9,28 @@ const urlLang = getUrlLocale();
 const globalLocale = ref<Lang>(urlLang || "zhCn");
 let urlLangApplied = false;
 
+interface LocaleLoaderTarget {
+  availableLocales: readonly string[];
+  setLocaleMessage: (locale: string, message: Record<string, unknown>) => void;
+}
+
+async function ensureLocaleLoaded(i18n: LocaleLoaderTarget, lang: Lang): Promise<void> {
+  if (!i18n.availableLocales.includes(lang)) {
+    const messages = await loadLocaleMessages(lang);
+    i18n.setLocaleMessage(lang, messages);
+  }
+}
+
 function useLang() {
   const i18n = useI18n({ useScope: "global" });
 
   // 仅首次初始化时应用 URL 语言参数，避免子组件挂载时覆盖运行时切换的语言
   if (urlLang && !urlLangApplied) {
     urlLangApplied = true;
-    i18n.locale.value = urlLang;
     globalLocale.value = urlLang;
+    void ensureLocaleLoaded(i18n, urlLang).then(() => {
+      i18n.locale.value = urlLang;
+    });
   } else {
     globalLocale.value = i18n.locale.value as Lang;
   }
@@ -29,9 +43,10 @@ function useLang() {
     },
   );
 
-  function setLang(lang: Lang) {
+  async function setLang(lang: Lang) {
     const normalized = normalizeLocale(lang) ?? "zhCn";
     urlLangApplied = true;
+    await ensureLocaleLoaded(i18n, normalized);
     i18n.locale.value = normalized;
     globalLocale.value = normalized;
   }

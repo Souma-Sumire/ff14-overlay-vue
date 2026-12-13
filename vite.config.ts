@@ -37,6 +37,99 @@ function separateSourcemaps(): PluginOption {
   };
 }
 
+function elementPlusOnDemand(): PluginOption {
+  const epComponentsDir = path.resolve(__dirname, "node_modules/element-plus/es/components");
+  const styleCache = new Map<string, boolean>();
+  const exportToDir = new Map<string, string>();
+
+  // 启动时扫描一次 element-plus 子模块导出映射，把 barrel 导入精准重写到子路径以彻底启用 tree-shaking
+  if (fs.existsSync(epComponentsDir)) {
+    for (const dir of fs.readdirSync(epComponentsDir)) {
+      const idxPath = path.join(epComponentsDir, dir, "index.mjs");
+      if (!fs.existsSync(idxPath)) continue;
+      const content = fs.readFileSync(idxPath, "utf8");
+      for (const m of content.matchAll(/\b(El[A-Z][A-Za-z0-9]*)\b/g)) {
+        const sym = m[1]!;
+        if (!exportToDir.has(sym)) {
+          exportToDir.set(sym, dir);
+        }
+      }
+    }
+  }
+
+  function hasStyle(kebab: string): boolean {
+    const cached = styleCache.get(kebab);
+    if (cached !== undefined) return cached;
+    const exists = fs.existsSync(path.join(epComponentsDir, kebab, "style/css.mjs"));
+    styleCache.set(kebab, exists);
+    return exists;
+  }
+
+  return {
+    name: "element-plus-on-demand",
+    enforce: "post",
+    transform(code: string, id: string) {
+      if (id.includes("node_modules") || id.includes("type=style")) return null;
+      if (!code.includes("element-plus")) return null;
+
+      const styles = new Set<string>();
+      let changed = false;
+      const importRe = /import\s*\{([^}]+)\}\s*from\s*["']element-plus["']\s*;?/g;
+
+      const nextCode = code.replace(importRe, (fullMatch, specifiers: string) => {
+        const byDir = new Map<string, string[]>();
+        const fallback: string[] = [];
+
+        for (const raw of specifiers.split(",")) {
+          const item = raw.trim();
+          if (!item || item.startsWith("type ")) continue;
+          const [imported, alias] = item.split(/\s+as\s+/).map((s) => s.trim());
+          if (!imported) continue;
+
+          if (imported.startsWith("El")) {
+            const base = imported.replace(/^El/, "").replace(/Directive$/, "");
+            const kebab = base.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+            if (hasStyle(kebab)) {
+              styles.add(`import "element-plus/es/components/${kebab}/style/css";`);
+            }
+          }
+
+          const dir = exportToDir.get(imported);
+          if (dir) {
+            const list = byDir.get(dir) ?? [];
+            list.push(alias ? `${imported} as ${alias}` : imported);
+            byDir.set(dir, list);
+          } else {
+            fallback.push(item);
+          }
+        }
+
+        if (byDir.size === 0) return fullMatch;
+        changed = true;
+        const lines: string[] = [];
+        for (const [dir, syms] of byDir) {
+          lines.push(
+            `import { ${syms.join(", ")} } from "element-plus/es/components/${dir}/index.mjs";`,
+          );
+        }
+        if (fallback.length > 0) {
+          lines.push(`import { ${fallback.join(", ")} } from "element-plus";`);
+        }
+        return lines.join("\n");
+      });
+
+      if (!changed && styles.size === 0) return null;
+      if (styles.size > 0) {
+        styles.add('import "element-plus/theme-chalk/dark/css-vars.css";');
+      }
+      return {
+        code: `${Array.from(styles).join("\n")}\n${nextCode}`,
+        map: null,
+      };
+    },
+  };
+}
+
 function injectBuildTime(): PluginOption {
   return {
     name: "inject-build-time",
@@ -78,32 +171,66 @@ export default defineConfig({
   base: "/ff14-overlay-vue/",
   build: {
     outDir: "./dist",
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         chunkFileNames: "assets/[name]-[hash].js",
         entryFileNames: "assets/[name]-[hash].js",
         assetFileNames: "assets/[name]-[hash].[ext]",
-        manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("element-plus")) {
-              return "vendor-element-plus";
-            }
-            if (id.includes("echarts") || id.includes("vue-echarts")) {
-              return "vendor-echarts";
-            }
-            if (id.includes("vue") || id.includes("pinia") || id.includes("vue-router")) {
-              return "vendor-vue";
-            }
-            return "vendor-other";
-          }
-
-          if (id.includes("/src/components/common/")) {
-            return "shared-common";
-          }
-
-          if (id.includes("cactbot/") && !id.includes("user_config.ts")) {
-            return "cactbot";
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-vue",
+              test: /node_modules[\\/](vue|@vue|@vueuse)[\\/]|plugin-vue:export-helper/,
+              priority: 50,
+            },
+            {
+              name: "vendor-vue-i18n",
+              test: /node_modules[\\/](vue-i18n|@intlify)[\\/]|src[\\/]composables[\\/]useLang\.ts|src[\\/]utils[\\/]util\.ts/,
+              priority: 45,
+            },
+            {
+              name: "vendor-vue-router",
+              test: /node_modules[\\/]vue-router[\\/]/,
+              priority: 45,
+            },
+            {
+              name: "vendor-pinia",
+              test: /node_modules[\\/]pinia[\\/]/,
+              priority: 45,
+            },
+            {
+              name: "vendor-echarts",
+              test: /node_modules[\\/](echarts|zrender|vue-echarts)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: "vendor-codemirror",
+              test: /node_modules[\\/](@codemirror|@lezer)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: "vendor-ep-core",
+              test: /node_modules[\\/](element-plus|@element-plus|@popperjs|lodash-unified|async-validator|@ctrl[\\/]tinycolor|dayjs|normalize-wheel-es|memoize-one)[\\/]/,
+              minShareCount: 6,
+              priority: 35,
+            },
+            {
+              name: "vendor-ep-extra",
+              test: /node_modules[\\/](element-plus|@element-plus|@popperjs|lodash-unified|async-validator|@ctrl[\\/]tinycolor|dayjs|normalize-wheel-es|memoize-one)[\\/]/,
+              minShareCount: 2,
+              priority: 30,
+            },
+            {
+              name: "shared-cactbot-core",
+              test: /cactbot[\\/]resources[\\/](overlay_plugin_api|netlog_defs|content_type|regexes|netregexes)/,
+              priority: 20,
+            },
+            {
+              name: "shared-lite",
+              test: /src[\\/](utils[\\/](time|clipboard)|composables[\\/](useDev|useIndexedDB)|resources[\\/](jobSortOrder|jobResourceActionCost))\.(ts|js)$|node_modules[\\/]idb[\\/]/,
+              priority: 15,
+            },
+          ],
         },
       },
       onwarn(warning, warn) {
@@ -135,6 +262,7 @@ export default defineConfig({
     Pages({
       importMode: "async",
     }),
+    elementPlusOnDemand(),
     injectBuildTime(),
     separateSourcemaps(),
   ],

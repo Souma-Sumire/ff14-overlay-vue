@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { getActionChinese } from "@/resources/logic/actionChinese";
+import { ensureSmartisanFont } from "@/utils/smartisanFont";
+
+ensureSmartisanFont();
 import { addOverlayListener } from "../../cactbot/resources/overlay_plugin_api";
 import { computed, reactive, ref } from "vue";
 import { useStorage } from "@vueuse/core";
