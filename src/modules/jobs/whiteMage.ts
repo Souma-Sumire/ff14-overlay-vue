@@ -1,3 +1,4 @@
+import { parseActTimestampMs } from "@/utils/time";
 import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";
 
@@ -42,20 +43,42 @@ export class WhiteMageTracker extends BaseTracker {
     this.lilies = {};
     this.inCombat = {};
     this.lastGenTime = {};
+    this.stateVersion++;
   }
 
   public getResource(characterId: string): number | undefined {
     return this.lilies[characterId] ?? 3;
   }
 
+  public override exportTrackedState() {
+    const resources: Record<string, number> = {};
+    for (const id of this.playerIds) {
+      resources[id] = this.lilies[id] ?? 3;
+    }
+    return { resources };
+  }
+
   public fill() {
     for (const id of this.playerIds) {
       this.lilies[id] = 3;
     }
+    this.stateVersion++;
   }
 
-  public processLine(type: string, splitLine: string[]) {
-    const timestamp = this.parseTimestamp(splitLine);
+  public processLine(
+    type: string,
+    splitLine: string[],
+    _cooldownTracker?: Record<string, Record<number, number[]>>,
+    parsedTimestamp?: number,
+  ) {
+    if (type !== "21" && type !== "22" && type !== "25" && type !== "260") return;
+
+    const timestamp =
+      parsedTimestamp !== undefined
+        ? Number.isFinite(parsedTimestamp) && parsedTimestamp > 0
+          ? parsedTimestamp
+          : null
+        : this.parseTimestamp(splitLine);
     if (timestamp !== null) this.updateLilies(timestamp);
 
     switch (type) {
@@ -104,6 +127,7 @@ export class WhiteMageTracker extends BaseTracker {
             this.lilies[targetId] = 0;
             this.inCombat[targetId] = false;
             delete this.lastGenTime[targetId];
+            this.stateVersion++;
           }
         }
         break;
@@ -124,21 +148,29 @@ export class WhiteMageTracker extends BaseTracker {
       if (generations <= 0) continue;
 
       const current = this.getResource(id) ?? 3;
-      this.lilies[id] = Math.min(3, current + generations);
+      const next = Math.min(3, current + generations);
+      if (next !== current) {
+        this.lilies[id] = next;
+        this.stateVersion++;
+      }
       this.lastGenTime[id] = last + generations * 20000;
     }
   }
 
   private consumeLily(characterId: string) {
     const current = this.getResource(characterId) ?? 3;
-    this.lilies[characterId] = Math.max(0, current - 1);
+    const next = Math.max(0, current - 1);
+    if (this.lilies[characterId] !== next) {
+      this.lilies[characterId] = next;
+      this.stateVersion++;
+    }
   }
 
   private parseTimestamp(splitLine: string[]) {
     const timestampStr = splitLine[1];
     if (!timestampStr) return null;
 
-    const timestamp = new Date(timestampStr).getTime();
+    const timestamp = parseActTimestampMs(timestampStr);
     if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
 
     return timestamp;

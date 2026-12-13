@@ -47,6 +47,10 @@ export function isCompareSameSourceId(id: number) {
   return compareSameSourceIdSet.has(id);
 }
 
+export function getCompareSameSourceIds(): ReadonlySet<number> {
+  return compareSameSourceIdSet;
+}
+
 // 技能进化映射：由脚本从本地 CSV 自动生成。
 export const ACTION_UPGRADE_STEPS: Record<number, number> = BAKED_ACTION_UPGRADE_STEPS;
 

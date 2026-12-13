@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import type { MessageHandler } from "element-plus";
-import type { DeathRecapRow, DeathRecapSummary, RowVO } from "@/types/keigennRecord2";
+import type {
+  ColumnarEncounterData,
+  DeathRecapRow,
+  DeathRecapSummary,
+  EncounterSkillHistory,
+  RowPreCalculated,
+  RowVO,
+} from "@/types/keigennRecord2";
 import { onClickOutside, useElementSize } from "@vueuse/core";
 import { ElEmpty, ElMessage } from "element-plus";
 import {
@@ -14,10 +21,24 @@ import {
   watch,
 } from "vue";
 import { useLang } from "@/composables/useLang";
-import { DEFAULT_JOB_SORT_ORDER } from "@/resources/jobSortOrder";
+import {
+  collectDeathRecapRowIndices,
+  findLastRowIndexBeforeDeath,
+  ROW_FLAG_AA,
+  ROW_FLAG_DOT,
+  ROW_FLAG_PVP,
+  unpackRowFlags,
+} from "@/modules/keigennColumnar";
 import { useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
-import { getCachedJobIconUrl } from "@/utils/keigennRecord2";
+import {
+  decodeColumnarRow,
+  DEFAULT_JOB_SORT_INDEX,
+  formatThousands,
+  getCachedJobIconUrl,
+  getRowPreCalculated,
+  resolveRowKeySkills,
+} from "@/utils/keigennRecord2";
 import Util from "@/utils/util";
 import { EMPTY_IMAGE } from "@/utils/xivapi";
 import AmountDetailView from "./AmountDetailView.vue";
@@ -27,13 +48,16 @@ import SkillCooldownView from "./SkillCooldownView.vue";
 
 const props = withDefaults(
   defineProps<{
-    rows: RowVO[];
-    actionKey: keyof RowVO;
+    columnar?: ColumnarEncounterData;
+    skillHistory?: EncounterSkillHistory;
+    version?: number;
+    actionKey: "action" | "actionCN";
     onlyDeath?: boolean;
     hideAutoAttack?: boolean;
     showHeals?: boolean;
   }>(),
   {
+    version: 0,
     onlyDeath: false,
     hideAutoAttack: false,
     showHeals: false,
@@ -42,18 +66,21 @@ const props = withDefaults(
 
 const ACTION_WIDTH_STORAGE_KEY = "keigenn-record-2-action-width";
 const DEFAULT_NARROW_ACTION_WIDTH = 76;
-const AUTO_ATTACK_PATTERN = /^(?:攻击|攻撃|[Aa]ttack)$/;
 const ROW_HEIGHT = 28;
 const HEADER_HEIGHT = 24;
 const OVERSCAN = 4;
 const SCROLL_END_DELAY = 120;
 const NARROW_MIN_KEIGENNS_WIDTH = 54;
+const EMPTY_INT32 = new Int32Array(0);
 
 interface VisibleSlot {
   slotKey: number;
-  index: number;
+  physIndex: number;
   top: number;
   row: RowVO;
+  preCalculated: RowPreCalculated;
+  jobIconSrc: string;
+  flagText: string;
 }
 
 function getNarrowFixedColWidths(lang: string) {
@@ -130,9 +157,9 @@ const hasColumnFilters = computed(() => Boolean(actionFilter.value || targetFilt
 const contextMenuVisible = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
-const contextMenuRow = ref<RowVO | null>(null);
+const contextMenuRow = shallowRef<RowVO | null>(null);
 
-const hoveredRow = ref<RowVO | null>(null);
+const hoveredRow = shallowRef<RowVO | null>(null);
 const tooltipMode = ref<"amount" | "skills" | "death-recap" | "status" | null>(null);
 const hoveredStatusIndex = ref<number>(-1);
 const isPopoverPinned = ref(false);
@@ -168,55 +195,96 @@ const onlyThisPlayerText = computed(() => t("keigennRecord.onlyThisPlayer"));
 const restoreAllText = computed(() => t("keigennRecord.restoreAll"));
 const deathRecapText = computed(() => t("keigennRecord.deathRecap"));
 
-function isAutoAttackRow(row: RowVO): boolean {
-  if (row.type === "death") return false;
-  return AUTO_ATTACK_PATTERN.test(row.action) || AUTO_ATTACK_PATTERN.test(row.actionCN);
-}
+const filteredView = computed<{ indices: Int32Array | null; count: number }>(() => {
+  // 订阅实时追加版本号，使列式 TypedArray 原地追加时自动刷新视图
+  void props.version;
+  const d = props.columnar;
+  if (!d || d.count === 0) return { indices: EMPTY_INT32, count: 0 };
 
-const visibleBaseRows = computed(() => {
   const allowHeals = store.debugShowHeals || props.showHeals;
-  return props.rows.filter((r) => {
-    if (!allowHeals && r.effect === "heal") return false;
-    if (props.onlyDeath && r.type !== "death") return false;
-    if ((props.hideAutoAttack || !store.userOptions.parseAA) && isAutoAttackRow(r)) return false;
-    if (!store.userOptions.parseDoT && r.type === "dot") return false;
-    return true;
-  });
-});
+  const onlyDeath = props.onlyDeath;
+  const hideAA = props.hideAutoAttack || !store.userOptions.parseAA;
+  const parseDoT = store.userOptions.parseDoT;
+  const actFilter = actionFilter.value && actionFilter.value !== ALL_STR ? actionFilter.value : "";
+  const tgtFilter = targetFilter.value && targetFilter.value !== ALL_STR ? targetFilter.value : "";
 
-const tableData = computed(() => {
-  const baseRows = visibleBaseRows.value;
-  const hasFilter =
-    (actionFilter.value && actionFilter.value !== ALL_STR) ||
-    (targetFilter.value && targetFilter.value !== ALL_STR);
-
-  if (!hasFilter) {
-    return baseRows;
+  // O(1) 快速路径：无过滤条件时直接复用预建索引数组，零循环零分配
+  if (onlyDeath && !actFilter && !tgtFilter) {
+    return { indices: d.deathIndices, count: d.deathCount };
+  }
+  if (!onlyDeath && !hideAA && parseDoT && !actFilter && !tgtFilter) {
+    return allowHeals
+      ? { indices: null, count: d.count }
+      : { indices: d.nonHealIndices, count: d.nonHealCount };
   }
 
-  return baseRows.filter((row) => {
-    const actionMatch =
-      !actionFilter.value ||
-      actionFilter.value === ALL_STR ||
-      row[props.actionKey] === actionFilter.value;
-    const targetMatch =
-      !targetFilter.value || targetFilter.value === ALL_STR || row.targetId === targetFilter.value;
-    return actionMatch && targetMatch;
-  });
+  let matchActStrIdx = -1;
+  if (actFilter) {
+    matchActStrIdx = d.strings.indexOf(actFilter);
+    if (matchActStrIdx === -1) return { indices: EMPTY_INT32, count: 0 };
+  }
+
+  let singleActorIdx = -1;
+  let multiActorSet: Set<number> | null = null;
+  if (tgtFilter) {
+    for (let i = 0; i < d.actors.length; i++) {
+      if (d.actors[i]!.id === tgtFilter) {
+        if (singleActorIdx === -1) {
+          singleActorIdx = i;
+        } else {
+          if (!multiActorSet) multiActorSet = new Set([singleActorIdx]);
+          multiActorSet.add(i);
+        }
+      }
+    }
+    if (singleActorIdx === -1) return { indices: EMPTY_INT32, count: 0 };
+  }
+
+  const srcIndices = onlyDeath ? d.deathIndices : !allowHeals ? d.nonHealIndices : null;
+  const srcCount = onlyDeath ? d.deathCount : !allowHeals ? d.nonHealCount : d.count;
+  if (srcCount === 0) return { indices: EMPTY_INT32, count: 0 };
+
+  const metaPacked = d.metaPacked;
+  const actionCol = props.actionKey === "action" ? d.actionStrIdxs : d.actionCNStrIdxs;
+  const actorIdxs = d.actorIdxs;
+  const out = new Int32Array(srcCount);
+  let outLen = 0;
+
+  for (let i = 0; i < srcCount; i++) {
+    const rowIdx = srcIndices ? srcIndices[i]! : i;
+    const flags = unpackRowFlags(metaPacked[rowIdx]!);
+    if (hideAA && (flags & ROW_FLAG_AA) !== 0) continue;
+    if (!parseDoT && (flags & ROW_FLAG_DOT) !== 0) continue;
+    if (matchActStrIdx !== -1 && actionCol[rowIdx] !== matchActStrIdx) continue;
+    if (singleActorIdx !== -1) {
+      const aIdx = actorIdxs[rowIdx]!;
+      if (multiActorSet ? !multiActorSet.has(aIdx) : aIdx !== singleActorIdx) continue;
+    }
+    out[outLen++] = rowIdx;
+  }
+
+  return { indices: out, count: outLen };
 });
 
-const isPvpTable = computed(() => Boolean(props.rows[0]?.isPvP));
+const totalRowCount = computed(() => filteredView.value.count);
+
+const isPvpTable = computed(() => {
+  void props.version;
+  const d = props.columnar;
+  if (!d || d.count === 0) return false;
+  return (unpackRowFlags(d.metaPacked[0]!) & ROW_FLAG_PVP) !== 0;
+});
 const bodyHeight = computed(() => Math.max(0, tableHeight.value - HEADER_HEIGHT));
 const visibleCount = computed(() => Math.max(1, Math.ceil(bodyHeight.value / ROW_HEIGHT)));
 const poolSize = computed(() => visibleCount.value + OVERSCAN * 2 + 1);
-const totalHeight = computed(() => tableData.value.length * ROW_HEIGHT);
+const totalHeight = computed(() => totalRowCount.value * ROW_HEIGHT);
 
 const renderStart = ref(0);
 const renderEnd = ref(-1);
 const isScrolling = ref(false);
 
 function syncScrollRange(scrollTop?: number) {
-  const len = tableData.value.length;
+  const len = totalRowCount.value;
   if (len === 0) {
     if (renderStart.value !== 0) renderStart.value = 0;
     if (renderEnd.value !== -1) renderEnd.value = -1;
@@ -231,18 +299,36 @@ function syncScrollRange(scrollTop?: number) {
 }
 
 const visibleSlots = computed<VisibleSlot[]>(() => {
-  const rows = tableData.value;
-  if (rows.length === 0 || renderEnd.value < renderStart.value) return [];
+  const d = props.columnar;
+  const view = filteredView.value;
+  if (!d || view.count === 0 || renderEnd.value < renderStart.value) return [];
   const pSize = poolSize.value;
-  const start = Math.max(0, Math.min(renderStart.value, rows.length - 1));
-  const end = Math.min(rows.length - 1, renderEnd.value, start + pSize - 1);
+  const start = Math.max(0, Math.min(renderStart.value, view.count - 1));
+  const end = Math.min(view.count - 1, renderEnd.value, start + pSize - 1);
+  const isUnshift = store.userOptions.order === "unshift";
+  const iconType = store.userOptions.iconType;
+  const statusCN = userOptions.statusCN;
+  const useJobText = store.userOptions.targetType === "job";
+  const curLocale = locale.value;
   const slots: VisibleSlot[] = [];
   for (let i = start; i <= end; i++) {
+    const viewPos = isUnshift ? view.count - 1 - i : i;
+    const physIndex = view.indices ? view.indices[viewPos]! : viewPos;
+    const row = decodeColumnarRow(d, physIndex, curLocale);
+    const preCalculated = getRowPreCalculated(row, iconType, statusCN);
+    const jobIconSrc = useJobText
+      ? ""
+      : row.jobIcon
+        ? getCachedJobIconUrl(row.jobIcon, iconType)
+        : preCalculated.jobIconSrc;
     slots.push({
       slotKey: i % pSize,
-      index: i,
+      physIndex,
       top: i * ROW_HEIGHT,
-      row: rows[i]!,
+      row,
+      preCalculated,
+      jobIconSrc,
+      flagText: getRowFlagText(row),
     });
   }
   // 按固定槽位键升序排列，确保 Vue 原地复用 DOM 节点而不重新排序或重建
@@ -251,7 +337,7 @@ const visibleSlots = computed<VisibleSlot[]>(() => {
 });
 
 watch(
-  [() => tableData.value.length, visibleCount],
+  [totalRowCount, visibleCount],
   () => {
     syncScrollRange();
   },
@@ -259,13 +345,13 @@ watch(
 );
 
 watch(
-  () => props.rows,
-  (rows) => {
+  () => props.columnar,
+  (col) => {
     closePopover();
     hoveredRow.value = null;
     tooltipMode.value = null;
     hoveredStatusIndex.value = -1;
-    if (rows.length === 0) {
+    if (!col || col.count === 0) {
       actionFilter.value = "";
       targetFilter.value = "";
     }
@@ -277,36 +363,17 @@ watch(
   { immediate: true },
 );
 
-function updateRecapData(deathRow: RowVO) {
-  const targetId = deathRow.targetId;
+function updateRecapData(deathRow: RowVO, deathRowIdx: number) {
+  const d = props.columnar;
+  if (!d) return;
   const deathTime = deathRow.timestamp;
-  const startTime = deathTime - 20000;
-
-  const result: RowVO[] = [];
-  const deathIndex = props.rows.indexOf(deathRow);
-  if (deathIndex === -1) return;
-
-  for (let i = deathIndex; i >= 0; i--) {
-    const r = props.rows[i];
-    if (!r) continue;
-    if (r.timestamp <= deathTime && r.timestamp >= startTime) {
-      if (r.targetId === targetId && r.type !== "death") result.push(r);
-    } else if (r.timestamp < startTime && store.userOptions.order === "push") {
-      break;
-    }
+  const recapIndices = collectDeathRecapRowIndices(d, deathRowIdx, 20000);
+  const curLocale = locale.value;
+  const finalResult: RowVO[] = [];
+  for (let i = 0; i < recapIndices.length; i++) {
+    finalResult.push(decodeColumnarRow(d, recapIndices[i]!, curLocale));
   }
-
-  for (let i = deathIndex + 1; i < props.rows.length; i++) {
-    const r = props.rows[i];
-    if (!r) continue;
-    if (r.timestamp <= deathTime && r.timestamp >= startTime) {
-      if (r.targetId === targetId && r.type !== "death") result.push(r);
-    } else if (r.timestamp < startTime && store.userOptions.order === "unshift") {
-      break;
-    }
-  }
-
-  const finalResult = Array.from(new Set(result)).sort((a, b) => b.timestamp - a.timestamp);
+  finalResult.sort((a, b) => b.timestamp - a.timestamp);
 
   const maxHp = finalResult.find((r) => r.maxHp > 0)?.maxHp ?? deathRow.maxHp ?? 0;
 
@@ -363,6 +430,7 @@ function updateRecapData(deathRow: RowVO) {
   };
 
   recapRows.value = finalResult.map((r, idx) => {
+    const pre = getRowPreCalculated(r, userOptions.iconType, userOptions.statusCN);
     const isHeal = r.effect === "heal";
     const isDamage = !isHeal && r.amount > 0;
 
@@ -375,7 +443,7 @@ function updateRecapData(deathRow: RowVO) {
       amountPrefix = "-";
       amountClass = "is-damage";
     }
-    const rawAmountDisplay = r.amount.toLocaleString();
+    const rawAmountDisplay = formatThousands(r.amount);
     const amountStr = r.amount > 0 || isHeal ? amountPrefix + rawAmountDisplay : rawAmountDisplay;
 
     const effectiveHp = effectiveHps[idx] ?? r.currentHp;
@@ -383,10 +451,10 @@ function updateRecapData(deathRow: RowVO) {
     const hpPercent =
       rowMaxHp > 0
         ? Math.max(0, Math.min(100, Math.round((effectiveHp / rowMaxHp) * 100)))
-        : Math.max(0, Math.min(100, r.preCalculated.hpPercent));
+        : Math.max(0, Math.min(100, pre.hpPercent));
     const shieldPercent = effectiveHp <= 0 ? 0 : Math.max(0, Math.min(100, Number(r.shield) || 0));
     const shieldBar = Math.min(100 - hpPercent, shieldPercent);
-    const hpStr = effectiveHp.toLocaleString();
+    const hpStr = formatThousands(effectiveHp);
 
     return {
       key: r.key,
@@ -399,7 +467,7 @@ function updateRecapData(deathRow: RowVO) {
       actionCN: r.actionCN,
       isKillBlow: killerRow?.key === r.key,
       iconSrc: "",
-      keigenns: r.preCalculated.keigenns,
+      keigenns: pre.keigenns,
       rawKeigenns: r.keigenns,
     };
   });
@@ -408,7 +476,8 @@ function updateRecapData(deathRow: RowVO) {
 const hoveredStatusInfo = computed(() => {
   if (tooltipMode.value !== "status" || !hoveredRow.value) return null;
   const idx = hoveredStatusIndex.value;
-  const pre = hoveredRow.value.preCalculated.keigenns[idx];
+  const preRow = getRowPreCalculated(hoveredRow.value, userOptions.iconType, userOptions.statusCN);
+  const pre = preRow.keigenns[idx];
   const raw = hoveredRow.value.keigenns[idx];
   if (!pre && !raw) return null;
   const name = raw ? (userOptions.statusCN ? raw.name : raw.effect) : (pre?.title ?? "");
@@ -498,6 +567,7 @@ function positionPopover(triggerEl: HTMLElement, mode: string) {
 
 function handleHover(
   row: RowVO,
+  rowIdx: number,
   mode: "amount" | "skills" | "death-recap" | "status",
   triggerEl: HTMLElement,
   statusIndex = -1,
@@ -515,14 +585,14 @@ function handleHover(
   hoveredStatusIndex.value = statusIndex;
   if (mode === "death-recap") {
     hoveredRecapStatus.value = null;
-    updateRecapData(row);
+    updateRecapData(row, rowIdx);
   }
   hoveredRow.value = row;
   positionPopover(triggerEl, mode);
   popoverVisible.value = true;
 }
 
-function pinDeathRecap(row: RowVO, triggerEl: HTMLElement) {
+function pinDeathRecap(row: RowVO, rowIdx: number, triggerEl: HTMLElement) {
   if (
     isPopoverPinned.value &&
     popoverVisible.value &&
@@ -535,7 +605,7 @@ function pinDeathRecap(row: RowVO, triggerEl: HTMLElement) {
   tooltipMode.value = "death-recap";
   hoveredStatusIndex.value = -1;
   hoveredRecapStatus.value = null;
-  updateRecapData(row);
+  updateRecapData(row, rowIdx);
   hoveredRow.value = row;
   isPopoverPinned.value = true;
   popoverVisible.value = true;
@@ -548,14 +618,15 @@ function applyHoverTarget(el: EventTarget | null) {
   if (element?.closest(".keigenn-singleton-popover")) return;
 
   const trigger = element?.closest("[data-row-index][data-hover-mode]") as HTMLElement | null;
-  if (trigger) {
-    const rowIndex = Number(trigger.dataset.rowIndex);
-    const row = Number.isInteger(rowIndex) ? tableData.value[rowIndex] : undefined;
-    if (row) {
+  const d = props.columnar;
+  if (trigger && d) {
+    const physIdx = Number(trigger.dataset.rowIndex);
+    if (Number.isInteger(physIdx) && physIdx >= 0 && physIdx < d.count) {
+      const row = decodeColumnarRow(d, physIdx, locale.value);
       const mode = trigger.dataset.hoverMode as "amount" | "skills" | "death-recap" | "status";
       const statusIdx =
         trigger.dataset.statusIndex !== undefined ? Number(trigger.dataset.statusIndex) : -1;
-      handleHover(row, mode, trigger, statusIdx);
+      handleHover(row, physIdx, mode, trigger, statusIdx);
       return;
     }
   }
@@ -727,55 +798,109 @@ function handleResizeStop() {
   }
 }
 
+let lastActCacheKey = "";
+let cachedActionOptions: { label: string; value: string }[] = [{ label: ALL_STR, value: "" }];
+let lastActDataRef: ColumnarEncounterData | undefined;
+
 const actionOptions = computed(() => {
-  const filteredRows = props.rows.filter(
-    (r) => store.debugShowHeals || props.showHeals || r.effect !== "heal",
-  );
-  const actions = [...new Set(filteredRows.map((r) => r[props.actionKey] as string))].filter(
-    (v) => v !== undefined && v !== null,
-  );
-  return [
-    { label: ALL_STR, value: "" },
-    ...actions.map((action) => ({ label: action, value: action })),
-  ];
+  void props.version;
+  const d = props.columnar;
+  if (!d || d.count === 0) {
+    lastActDataRef = undefined;
+    lastActCacheKey = "";
+    return [{ label: ALL_STR, value: "" }];
+  }
+  const allowHeals = store.debugShowHeals || props.showHeals;
+  const idxList = allowHeals
+    ? props.actionKey === "action"
+      ? d.allActionStrIdxs
+      : d.allActionCNStrIdxs
+    : props.actionKey === "action"
+      ? d.nonHealActionStrIdxs
+      : d.nonHealActionCNStrIdxs;
+  const key = `${allowHeals ? 1 : 0}|${props.actionKey}|${idxList.length}`;
+  if (d === lastActDataRef && key === lastActCacheKey) {
+    return cachedActionOptions;
+  }
+  lastActDataRef = d;
+  lastActCacheKey = key;
+  const next: { label: string; value: string }[] = [{ label: ALL_STR, value: "" }];
+  for (let i = 0; i < idxList.length; i++) {
+    const act = d.strings[idxList[i]!] ?? "";
+    next.push({ label: act, value: act });
+  }
+  cachedActionOptions = next;
+  return next;
 });
 
+let lastTgtCacheKey = "";
+let cachedTargetOptions: { label: string; fullLabel?: string; value: string; job: number }[] = [
+  { label: ALL_STR, value: "", job: -1 },
+];
+let lastTgtDataRef: ColumnarEncounterData | undefined;
+
 const targetOptions = computed(() => {
-  const filteredRows = props.rows.filter(
-    (r) => store.debugShowHeals || props.showHeals || r.effect !== "heal",
-  );
-  const players = [
-    ...new Map(filteredRows.filter((r) => r.targetId).map((row) => [row.targetId, row])).values(),
-  ];
-  const jobCount = new Map<string, number>();
-  for (const p of players) {
-    jobCount.set(p.job, (jobCount.get(p.job) ?? 0) + 1);
+  void props.version;
+  const d = props.columnar;
+  if (!d || d.count === 0) {
+    lastTgtDataRef = undefined;
+    lastTgtCacheKey = "";
+    return [{ label: ALL_STR, value: "", job: -1 }];
   }
-  const jobSeq = new Map<string, number>();
-  const sortedPlayers = [...players].sort(
-    (a, b) => DEFAULT_JOB_SORT_ORDER.indexOf(a.jobEnum) - DEFAULT_JOB_SORT_ORDER.indexOf(b.jobEnum),
+  const allowHeals = store.debugShowHeals || props.showHeals;
+  const actorIdxList = allowHeals ? d.allActorIdxs : d.nonHealActorIdxs;
+  const anonymous = store.userOptions.anonymous;
+  const curLocale = locale.value;
+  const key = `${allowHeals ? 1 : 0}|${actorIdxList.length}|${anonymous ? 1 : 0}|${curLocale}`;
+  if (d === lastTgtDataRef && key === lastTgtCacheKey) {
+    return cachedTargetOptions;
+  }
+  lastTgtDataRef = d;
+  lastTgtCacheKey = key;
+
+  const byId = new Map<string, { id: string; name: string; jobEnum: number; job: string }>();
+  for (let i = 0; i < actorIdxList.length; i++) {
+    const actor = d.actors[actorIdxList[i]!];
+    if (!actor || !actor.id || byId.has(actor.id)) continue;
+    const job = Util.jobToFullName(Util.jobEnumToJob(actor.jobEnum), curLocale).simple2;
+    byId.set(actor.id, { id: actor.id, name: actor.name, jobEnum: actor.jobEnum, job });
+  }
+
+  const players = Array.from(byId.values());
+  const jobCount = new Map<string, number>();
+  for (let i = 0; i < players.length; i++) {
+    const job = players[i]!.job;
+    jobCount.set(job, (jobCount.get(job) ?? 0) + 1);
+  }
+  players.sort(
+    (a, b) =>
+      (DEFAULT_JOB_SORT_INDEX.get(a.jobEnum) ?? -1) - (DEFAULT_JOB_SORT_INDEX.get(b.jobEnum) ?? -1),
   );
-  return [
+  const jobSeq = new Map<string, number>();
+  const next: { label: string; fullLabel?: string; value: string; job: number }[] = [
     { label: ALL_STR, value: "", job: -1 },
-    ...sortedPlayers.map((row) => {
-      let fullLabel = `${row.job}(${row.target})`;
-      if (store.userOptions.anonymous) {
-        if ((jobCount.get(row.job) ?? 0) > 1) {
-          const idx = (jobSeq.get(row.job) ?? 0) + 1;
-          jobSeq.set(row.job, idx);
-          fullLabel = `${row.job} #${idx}`;
-        } else {
-          fullLabel = row.job;
-        }
-      }
-      return {
-        label: row.job,
-        fullLabel,
-        value: row.targetId,
-        job: row.jobEnum,
-      };
-    }),
   ];
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i]!;
+    let fullLabel = `${p.job}(${p.name})`;
+    if (anonymous) {
+      if ((jobCount.get(p.job) ?? 0) > 1) {
+        const idx = (jobSeq.get(p.job) ?? 0) + 1;
+        jobSeq.set(p.job, idx);
+        fullLabel = `${p.job} #${idx}`;
+      } else {
+        fullLabel = p.job;
+      }
+    }
+    next.push({
+      label: p.job,
+      fullLabel,
+      value: p.id,
+      job: p.jobEnum,
+    });
+  }
+  cachedTargetOptions = next;
+  return next;
 });
 
 function filterByAction() {
@@ -797,12 +922,6 @@ function filterByTarget() {
 function clearFilters() {
   actionFilter.value = "";
   targetFilter.value = "";
-}
-
-function getDisplayJobIcon(rowData: RowVO): string {
-  if (store.userOptions.targetType === "job") return "";
-  if (!rowData.jobIcon) return rowData.preCalculated.jobIconSrc;
-  return getCachedJobIconUrl(rowData.jobIcon, store.userOptions.iconType);
 }
 
 function handleJobImgError(e: Event) {
@@ -861,39 +980,34 @@ function copyRowText(rowData: RowVO) {
     .catch(() => ElMessage.error(t("keigennRecord.copyFailed")));
 }
 
-function findLastRowBeforeDeath(deathRow: RowVO) {
-  let latestRow: RowVO | null = null;
-  for (const row of props.rows) {
-    if (row.type === "death") continue;
-    if (row.targetId !== deathRow.targetId) continue;
-    if (row.timestamp >= deathRow.timestamp) continue;
-    if (!latestRow || row.timestamp > latestRow.timestamp) latestRow = row;
-  }
-  return latestRow;
-}
-
-function copyLastRowBeforeDeath(deathRow: RowVO) {
-  const lastRow = findLastRowBeforeDeath(deathRow);
-  if (!lastRow) {
+function copyLastRowBeforeDeath(deathRowIdx: number) {
+  const d = props.columnar;
+  if (!d) return;
+  const lastIdx = findLastRowIndexBeforeDeath(d, deathRowIdx);
+  if (lastIdx === -1) {
     ElMessage.warning(t("keigennRecord.noData"));
     return;
   }
-  copyRowText(lastRow);
+  copyRowText(decodeColumnarRow(d, lastIdx, locale.value));
 }
 
-function findRowByEventTarget(target: EventTarget | null): RowVO | null {
+function findRowEntryByEventTarget(
+  target: EventTarget | null,
+): { row: RowVO; physIdx: number } | null {
   const rowEl = (target as HTMLElement | null)?.closest("[data-row-index]") as HTMLElement | null;
-  if (!rowEl) return null;
-  const rowIndex = Number(rowEl.dataset.rowIndex);
-  if (!Number.isInteger(rowIndex)) return null;
-  return tableData.value[rowIndex] ?? null;
+  const d = props.columnar;
+  if (!rowEl || !d) return null;
+  const physIdx = Number(rowEl.dataset.rowIndex);
+  if (!Number.isInteger(physIdx) || physIdx < 0 || physIdx >= d.count) return null;
+  return { row: decodeColumnarRow(d, physIdx, locale.value), physIdx };
 }
 
 function handleBodyClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
   const actionEl = target?.closest("[data-action]") as HTMLElement | null;
-  const rowData = findRowByEventTarget(target);
-  if (!rowData) return;
+  const entry = findRowEntryByEventTarget(target);
+  if (!entry) return;
+  const { row: rowData, physIdx } = entry;
 
   if (actionEl) {
     e.stopPropagation();
@@ -903,21 +1017,22 @@ function handleBodyClick(e: MouseEvent) {
       return;
     }
     if (action === "pin-death-recap") {
-      pinDeathRecap(rowData, actionEl);
+      pinDeathRecap(rowData, physIdx, actionEl);
       return;
     }
   }
 
   if (rowData.type === "death") {
-    copyLastRowBeforeDeath(rowData);
+    copyLastRowBeforeDeath(physIdx);
     return;
   }
   copyRowText(rowData);
 }
 
 function handleBodyContextmenu(e: MouseEvent) {
-  const rowData = findRowByEventTarget(e.target);
-  if (!rowData) return;
+  const entry = findRowEntryByEventTarget(e.target);
+  if (!entry) return;
+  const rowData = entry.row;
   if (rowData.type === "death") {
     contextMenuVisible.value = false;
     return;
@@ -974,19 +1089,26 @@ const popoverScaleStyle = computed(() => {
 const hoveredAmountDetail = computed(() => {
   const row = hoveredRow.value;
   if (!row || tooltipMode.value !== "amount") return null;
+  const pre = getRowPreCalculated(row, userOptions.iconType, userOptions.statusCN);
   return {
     source: row.source,
     targetName: userOptions.anonymous ? row.job : row.target,
     targetIndex: row.targetIndex,
     targetCount: row.targetCount,
     currentHp: row.currentHp,
-    hpPercent: row.preCalculated.hpPercent,
+    hpPercent: pre.hpPercent,
     shield: row.shield,
     reduction: row.reduction,
     type: row.type,
-    damageTypeClass: row.preCalculated.damageTypeClass,
-    originalDamageDisplay: row.preCalculated.originalDamageDisplay,
+    damageTypeClass: pre.damageTypeClass,
+    originalDamageDisplay: pre.originalDamageDisplay,
   };
+});
+
+const hoveredSkills = computed(() => {
+  const row = hoveredRow.value;
+  if (!row || tooltipMode.value !== "skills") return [];
+  return resolveRowKeySkills(row, props.skillHistory, locale.value);
 });
 
 defineExpose({
@@ -1070,7 +1192,7 @@ defineExpose({
           @contextmenu="handleBodyContextmenu"
         >
           <div
-            v-if="tableData.length > 0"
+            v-if="totalRowCount > 0"
             class="virtual-spacer"
             :style="{ height: `${totalHeight}px` }"
           >
@@ -1079,7 +1201,7 @@ defineExpose({
               :key="slot.slotKey"
               class="keigenn-table-row"
               :class="{ 'row-death': slot.row.type === 'death' }"
-              :data-row-index="slot.index"
+              :data-row-index="slot.physIndex"
               :style="{ transform: `translate3d(0, ${slot.top}px, 0)` }"
               role="row"
             >
@@ -1091,9 +1213,9 @@ defineExpose({
                   <div class="death-message-left">
                     <span class="death-skull">💀</span>
                     <img
-                      v-if="getDisplayJobIcon(slot.row)"
+                      v-if="slot.jobIconSrc"
                       class="death-job-icon"
-                      :src="getDisplayJobIcon(slot.row)"
+                      :src="slot.jobIconSrc"
                       :alt="slot.row.job"
                       decoding="async"
                       @error="handleJobImgError"
@@ -1117,7 +1239,7 @@ defineExpose({
                     </span>
                     <span
                       class="death-recap-inline"
-                      :data-row-index="slot.index"
+                      :data-row-index="slot.physIndex"
                       data-hover-mode="death-recap"
                       data-action="pin-death-recap"
                     >
@@ -1137,13 +1259,13 @@ defineExpose({
                 <div class="keigenn-row-cell col-target is-align-center" role="cell">
                   <div class="target">
                     <img
-                      v-if="getDisplayJobIcon(slot.row)"
+                      v-if="slot.jobIconSrc"
                       :class="[
                         store.isBrowser ? 'browser' : 'act',
                         'jobIcon',
                         `cj${userOptions.iconType}`,
                       ]"
-                      :src="getDisplayJobIcon(slot.row)"
+                      :src="slot.jobIconSrc"
                       :alt="slot.row.jobIcon"
                       decoding="async"
                       @error="handleJobImgError"
@@ -1158,28 +1280,28 @@ defineExpose({
                   </div>
                 </div>
                 <div class="keigenn-row-cell col-amount is-align-right" role="cell">
-                  <span class="amount" :data-row-index="slot.index" data-hover-mode="amount">
-                    <span :class="slot.row.preCalculated.damageTypeClass">{{
-                      slot.row.preCalculated.amountDisplay
+                  <span class="amount" :data-row-index="slot.physIndex" data-hover-mode="amount">
+                    <span :class="slot.preCalculated.damageTypeClass">{{
+                      slot.preCalculated.amountDisplay
                     }}</span>
                   </span>
                 </div>
                 <div class="keigenn-row-cell col-reduction is-align-right" role="cell">
                   <span
                     class="col-reduction-number"
-                    :style="{ color: slot.row.preCalculated.reductionColor }"
+                    :style="{ color: slot.preCalculated.reductionColor }"
                     >{{ (slot.row.reduction * 100).toFixed(0) }}</span
                   >
                 </div>
                 <div class="keigenn-row-cell col-keigenns is-align-left" role="cell">
                   <div class="status-container">
                     <span
-                      v-for="(k, idx) in slot.row.preCalculated.keigenns"
+                      v-for="(k, idx) in slot.preCalculated.keigenns"
                       :key="idx"
                       class="status"
                       :data-duration="k.duration"
                       :data-sourcePov="k.isPov"
-                      :data-row-index="slot.index"
+                      :data-row-index="slot.physIndex"
                       data-hover-mode="status"
                       :data-status-index="idx"
                     >
@@ -1193,9 +1315,7 @@ defineExpose({
                         @error="handleImgError"
                       />
                     </span>
-                    <span v-if="getRowFlagText(slot.row)" class="flags">{{
-                      getRowFlagText(slot.row)
-                    }}</span>
+                    <span v-if="slot.flagText" class="flags">{{ slot.flagText }}</span>
                   </div>
                 </div>
                 <div class="keigenn-row-cell col-skills is-align-center" role="cell">
@@ -1203,7 +1323,7 @@ defineExpose({
                     <div
                       v-if="!isPvpTable"
                       class="view-icon"
-                      :data-row-index="slot.index"
+                      :data-row-index="slot.physIndex"
                       data-hover-mode="skills"
                     >
                       <svg viewBox="0 0 1024 1024" width="12" height="12" aria-hidden="true">
@@ -1282,7 +1402,7 @@ defineExpose({
 
             <template v-else-if="hoveredRow && tooltipMode === 'skills'">
               <SkillCooldownView
-                :skills="hoveredRow.preCalculated.sortedSkills || []"
+                :skills="hoveredSkills"
                 :target-id="hoveredRow.targetId"
                 :layout="userOptions.skillLayout"
                 :anonymous="userOptions.anonymous"

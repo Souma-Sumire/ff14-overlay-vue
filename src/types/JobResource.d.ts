@@ -1,3 +1,9 @@
+export type CooldownReduceCallback = (
+  characterId: string,
+  skillId: number,
+  amountMs: number,
+) => void;
+
 export interface ResourceTracker {
   /** 重置所有角色的数据，通常在团灭或战斗切换时调用 */
   reset: () => void;
@@ -6,11 +12,21 @@ export interface ResourceTracker {
     type: string,
     splitLine: string[],
     cooldownTracker?: Record<string, Record<number, number[]>>,
+    timestamp?: number,
+    onCooldownReduce?: CooldownReduceCallback,
   ) => void;
   /** 更新角色 ID 列表，用于内存优化和更精确的追踪 */
   updateTrackedPlayers: (playerIds: string[]) => void;
   /** 获取指定角色的当前资源量（如层数、忠义值等） */
   getResource: (characterId: string) => number | undefined;
+  /** 获取状态版本号，用于在量谱变化时按需记录快照 */
+  getStateVersion?: () => number;
+  /** 导出当前追踪角色的状态用于惰性快照回放 */
+  exportTrackedState?: () => {
+    resources?: Record<string, number>;
+    schRecitation?: Record<string, boolean>;
+    schLastRecitationUsed?: Record<string, number>;
+  };
   /** [可选] 将当前追踪角色的资源直接填满（用于 debug） */
   fill?: () => void;
   /**

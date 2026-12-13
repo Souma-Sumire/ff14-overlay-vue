@@ -1,3 +1,4 @@
+import { parseActTimestampMs } from "@/utils/time";
 import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";
 
@@ -37,16 +38,37 @@ export class ScholarTracker extends BaseTracker {
     this.stacks = {};
     this.recitation = {};
     this.lastRecitationUsed = {};
+    this.stateVersion++;
   }
 
   public getResource(characterId: string): number | undefined {
     return this.stacks[characterId] ?? 0;
   }
 
+  public override exportTrackedState() {
+    const resources: Record<string, number> = {};
+    let schRecitation: Record<string, boolean> | undefined;
+    let schLastRecitationUsed: Record<string, number> | undefined;
+    for (const id of this.playerIds) {
+      resources[id] = this.stacks[id] ?? 0;
+      if (this.recitation[id]) {
+        if (!schRecitation) schRecitation = {};
+        schRecitation[id] = true;
+      }
+      const lastRec = this.lastRecitationUsed[id];
+      if (lastRec) {
+        if (!schLastRecitationUsed) schLastRecitationUsed = {};
+        schLastRecitationUsed[id] = lastRec;
+      }
+    }
+    return { resources, schRecitation, schLastRecitationUsed };
+  }
+
   public fill() {
     for (const id of this.playerIds) {
       this.stacks[id] = 3;
     }
+    this.stateVersion++;
   }
 
   public isReady(characterId: string, skillId: number, cost: number): boolean {
@@ -80,7 +102,12 @@ export class ScholarTracker extends BaseTracker {
     return "";
   }
 
-  public processLine(type: string, splitLine: string[]) {
+  public processLine(
+    type: string,
+    splitLine: string[],
+    _cooldownTracker?: Record<string, Record<number, number[]>>,
+    parsedTimestamp?: number,
+  ) {
     switch (type) {
       case "21": // Ability
       case "22":
@@ -89,15 +116,22 @@ export class ScholarTracker extends BaseTracker {
           if (!this.playerIds.has(sourceId)) return;
 
           const id = Number.parseInt(splitLine[logDefinitions.Ability.fields.id]!, 16);
-          const timestamp = new Date(splitLine[logDefinitions.Ability.fields.timestamp]!).getTime();
 
           if (id === SCH_ACTION_IDS.RECITATION) {
+            const timestamp =
+              parsedTimestamp !== undefined
+                ? parsedTimestamp
+                : parseActTimestampMs(splitLine[logDefinitions.Ability.fields.timestamp]);
             this.lastRecitationUsed[sourceId] = timestamp;
+            this.stateVersion++;
           }
 
           // 获得以太超流: 以太超流(166) 或 转化(3587)
           if (id === SCH_ACTION_IDS.AETHERFLOW || id === SCH_ACTION_IDS.DISSIPATION) {
-            this.stacks[sourceId] = 3;
+            if (this.stacks[sourceId] !== 3) {
+              this.stacks[sourceId] = 3;
+              this.stateVersion++;
+            }
             return;
           }
 
@@ -122,8 +156,9 @@ export class ScholarTracker extends BaseTracker {
             splitLine[logDefinitions.GainsEffect.fields.effectId]!,
             16,
           );
-          if (effectId === SCH_STATUS_IDS.RECITATION) {
+          if (effectId === SCH_STATUS_IDS.RECITATION && !this.recitation[targetId]) {
             this.recitation[targetId] = true;
+            this.stateVersion++;
           }
         }
         break;
@@ -136,8 +171,9 @@ export class ScholarTracker extends BaseTracker {
             splitLine[logDefinitions.LosesEffect.fields.effectId]!,
             16,
           );
-          if (effectId === SCH_STATUS_IDS.RECITATION) {
+          if (effectId === SCH_STATUS_IDS.RECITATION && this.recitation[targetId]) {
             delete this.recitation[targetId];
+            this.stateVersion++;
           }
         }
         break;
@@ -145,8 +181,9 @@ export class ScholarTracker extends BaseTracker {
       case "25": // Death
         {
           const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId)) {
+          if (this.playerIds.has(targetId) && this.stacks[targetId] !== 0) {
             this.stacks[targetId] = 0;
+            this.stateVersion++;
           }
         }
         break;
@@ -157,6 +194,7 @@ export class ScholarTracker extends BaseTracker {
     const current = this.stacks[characterId] || 0;
     if (current > 0) {
       this.stacks[characterId] = current - 1;
+      this.stateVersion++;
     }
   }
 }

@@ -30,6 +30,8 @@ const IMG_FAIL_SWITCH_THRESHOLD = 5;
 const iconBlobUrlMap = new Map<string, string>();
 const activeIconBlobUrls = new Set<string>();
 const pendingIconCache = new Map<string, Promise<void>>();
+const resolvedAssetUrlCache = new Map<string, string>();
+const rerouteSrcCache = new Map<string, string>();
 let consecutivePrimaryImgFailures = 0;
 let iconCacheReadyPromise: Promise<void> | null = null;
 let cachedScaleLocationKey = "";
@@ -115,6 +117,8 @@ let primarySite: SiteName = readStoredSite();
 function setPrimarySite(site: SiteName): void {
   if (primarySite === site) return;
   primarySite = site;
+  resolvedAssetUrlCache.clear();
+  rerouteSrcCache.clear();
   localStorage.setItem(PRIMARY_SITE_STORAGE_KEY, site);
 }
 
@@ -243,10 +247,20 @@ function cacheIconInBackground(iconSubPath: string, assetUrl: string): void {
 }
 
 function resolveIconUrl(iconSubPath: string): string {
-  const normalized = appendHighResSuffix(iconSubPath.replace(/^\/?i\//, ""));
+  const highRes = isHighResEnabled();
+  const stripped = iconSubPath.startsWith("/i/")
+    ? iconSubPath.slice(3)
+    : iconSubPath.startsWith("i/")
+      ? iconSubPath.slice(2)
+      : iconSubPath;
+  const normalized = highRes ? appendHighResSuffix(stripped) : stripped;
   const cachedBlob = iconBlobUrlMap.get(normalized);
   if (cachedBlob) return cachedBlob;
-  const assetUrl = buildAssetUrl(primarySite, normalized);
+  let assetUrl = resolvedAssetUrlCache.get(normalized);
+  if (!assetUrl) {
+    assetUrl = buildAssetUrl(primarySite, normalized);
+    resolvedAssetUrlCache.set(normalized, assetUrl);
+  }
   cacheIconInBackground(normalized, assetUrl);
   return assetUrl;
 }
@@ -309,24 +323,36 @@ export function rerouteImgSrc(src: string): string {
   if (!src || src === EMPTY_IMAGE || src.startsWith("blob:") || src.startsWith("data:")) {
     return src;
   }
+  const highRes = isHighResEnabled();
+  const cacheKey = highRes ? `1:${src}` : `0:${src}`;
+  const cached = rerouteSrcCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   try {
     const url = new URL(src, window.location.href);
     const site = resolveSiteByHost(url.hostname);
     const subPath = site ? extractIconSubPath(url) : null;
     if (subPath) {
-      return resolveIconUrl(subPath);
+      const resolved = resolveIconUrl(subPath);
+      if (!resolved.startsWith("blob:")) rerouteSrcCache.set(cacheKey, resolved);
+      return resolved;
     }
     let nextPath = url.pathname;
-    if (isHighResEnabled() && nextPath.endsWith(".png")) {
+    if (highRes && nextPath.endsWith(".png")) {
       nextPath = appendHighResSuffix(nextPath);
     }
-    if (site && site !== primarySite)
-      return `${buildHttpsOrigin(SITE_HOST[primarySite].imgHost)}${nextPath}`;
+    if (site && site !== primarySite) {
+      const resolved = `${buildHttpsOrigin(SITE_HOST[primarySite].imgHost)}${nextPath}`;
+      rerouteSrcCache.set(cacheKey, resolved);
+      return resolved;
+    }
     if (nextPath !== url.pathname) {
       url.pathname = nextPath;
-      return url.toString();
+      const resolved = url.toString();
+      rerouteSrcCache.set(cacheKey, resolved);
+      return resolved;
     }
   } catch {}
+  rerouteSrcCache.set(cacheKey, src);
   return src;
 }
 

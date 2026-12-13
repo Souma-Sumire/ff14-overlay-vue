@@ -5,20 +5,34 @@ import { chineseToIcon } from "./chineseToIcon";
 import { compareSame } from "./compareSaveAction";
 
 const DYNAMIC_EXPRESSION_PATTERN = /^[\s\w=>()*+\-/.,:;<?@[\]^{}!]+$/;
+const compiledExpressionCache = new Map<string, (level: number) => unknown>();
+const dynamicNumberCache = new Map<string, number>();
+const actionIconIdCache = new Map<number, number>();
 
 function evaluateDynamicExpression(value: string, level: number): unknown {
-  if (!DYNAMIC_EXPRESSION_PATTERN.test(value)) throw new Error("函数表达式中的字符无效");
+  let fn = compiledExpressionCache.get(value);
+  if (!fn) {
+    if (!DYNAMIC_EXPRESSION_PATTERN.test(value)) throw new Error("函数表达式中的字符无效");
 
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
-  const fn = new Function("level", `return (${value})(level)`) as (level: number) => unknown;
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
+    fn = new Function("level", `return (${value})(level)`) as (level: number) => unknown;
+    compiledExpressionCache.set(value, fn);
+  }
   return fn(level);
 }
 
 function parseDynamicValue(value: string | number, level: number): number {
   if (typeof value === "number") return value;
 
+  const cacheKey = `${value}\0${level}`;
+  const cached = dynamicNumberCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const numericAttempt = Number(value);
-  if (!Number.isNaN(numericAttempt)) return numericAttempt;
+  if (!Number.isNaN(numericAttempt)) {
+    dynamicNumberCache.set(cacheKey, numericAttempt);
+    return numericAttempt;
+  }
 
   try {
     const result = evaluateDynamicExpression(value, level);
@@ -27,6 +41,7 @@ function parseDynamicValue(value: string | number, level: number): number {
       throw new TypeError(`Function returned non-number: ${JSON.stringify(result)}`);
     }
 
+    dynamicNumberCache.set(cacheKey, result);
     return result;
   } catch (e) {
     console.error(`解析动态值无法处理值 "${value}":`, e);
@@ -64,20 +79,14 @@ function parseDynamicPerformance(value: PerformanceType | string, level: number)
 }
 
 function idToSrc(id: number | string) {
-  if (typeof id === "string") {
-    id = parseDynamicValue(id, 999);
+  const numId = typeof id === "string" ? parseDynamicValue(id, 999) : id;
+  let icon = actionIconIdCache.get(numId);
+  if (icon === undefined) {
+    const chinese = getActionNameLite(numId) || getActionNameLite(compareSame(numId));
+    icon = chinese ? (chineseToIcon(chinese) ?? 0) : 0;
+    actionIconIdCache.set(numId, icon);
   }
-
-  const chinese = getActionNameLite(id) || getActionNameLite(compareSame(id));
-  if (!chinese) {
-    // console.warn(`找不到动作中文: ${id}`)
-    return "";
-  }
-  const icon = chineseToIcon(chinese);
-  if (!icon) {
-    // console.warn(`找不到动作图标: ${chinese}, icon: ${icon}`)
-    return "";
-  }
+  if (!icon) return "";
   return getIconSrcById(icon);
 }
 export { idToSrc, parseDynamicPerformance, parseDynamicValue };

@@ -20,11 +20,22 @@ type DamageType =
   | "dot"
   | "heal";
 
+const processFlagsCache = new Map<
+  string,
+  { effect: DamageEffect; properties: DamageProperties; type: DamageType }
+>();
+
 function processFlags(flag: string) {
+  const cached = processFlagsCache.get(flag);
+  if (cached) return cached;
   const effect = processEffect(flag);
   const properties = processProperties(flag);
   const type = effect === "heal" ? "heal" : processType(flag);
-  return { effect, properties, type };
+  const result = { effect, properties, type };
+  if (processFlagsCache.size < 2048) {
+    processFlagsCache.set(flag, result);
+  }
+  return result;
 }
 
 // 0x01 = dodge (闪避/未击中)
@@ -111,11 +122,7 @@ function processType(flag: string): DamageType {
 
 // 0x600 = 似乎意味着存在护盾
 
-const kShiftFlagValues = ["3E", "113", "213", "313"];
-const kShiftFlagValues2 = ["A10", "E"];
-const kHealFlags = ["04"];
 const kFlagInstantDeath = "36";
-const kAttackFlags = ["01", "03", "05", "06", kFlagInstantDeath];
 
 // 占星的小宇宙（ID: 0x1647）治疗时，21/22 (ActionEffect) 行的伤害字段通常为 0，且 Flag 为 3D。
 // 真正的治疗数值会记录在紧随其后的 24 (DoTHoT) 行中，对应 StatusID 为 A9E。
@@ -125,24 +132,33 @@ function processAbilityLine(splitLine: string[]) {
   let offset = 0;
   let flags = splitLine[flagIdx] ?? "";
   let damage = splitLine[flagIdx + 1] ?? "";
-  if (kShiftFlagValues.includes(flags)) {
+  if (flags === "3E" || flags === "113" || flags === "213" || flags === "313") {
     offset += 2;
     flags = splitLine[flagIdx + offset] ?? flags;
     damage = splitLine[flagIdx + offset + 1] ?? damage;
   }
-  if (kShiftFlagValues2.includes(flags)) {
+  if (flags === "A10" || flags === "E") {
     offset += 2;
     flags = splitLine[flagIdx + offset] ?? flags;
     damage = splitLine[flagIdx + offset + 1] ?? damage;
   }
+  const fLen = flags.length;
+  const lowByte = fLen >= 2 ? flags.slice(fLen - 2) : fLen === 1 ? `0${flags}` : "00";
+  const isHeal = lowByte === "04";
+  const isAttack =
+    !isHeal &&
+    (lowByte === "03" ||
+      lowByte === "01" ||
+      lowByte === "05" ||
+      lowByte === "06" ||
+      lowByte === kFlagInstantDeath);
   const amount = UnscrambleDamage(damage);
-  const lowByte = `00${flags}`.slice(-2);
   return {
     amount,
     lowByte,
     flags,
-    isHeal: kHealFlags.includes(lowByte),
-    isAttack: kAttackFlags.includes(lowByte),
+    isHeal,
+    isAttack,
   };
 }
 

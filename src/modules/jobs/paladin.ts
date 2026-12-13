@@ -23,16 +23,26 @@ export class PaladinTracker extends BaseTracker {
 
   public reset() {
     this.gauge = {};
+    this.stateVersion++;
   }
 
   public getResource(characterId: string): number | undefined {
     return this.gauge[characterId] ?? 100;
   }
 
+  public override exportTrackedState() {
+    const resources: Record<string, number> = {};
+    for (const id of this.playerIds) {
+      resources[id] = this.gauge[id] ?? 100;
+    }
+    return { resources };
+  }
+
   public fill() {
     for (const id of this.playerIds) {
       this.gauge[id] = 100;
     }
+    this.stateVersion++;
   }
 
   public processLine(type: string, splitLine: string[]) {
@@ -60,8 +70,9 @@ export class PaladinTracker extends BaseTracker {
       case "25": // Death
         {
           const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId)) {
+          if (this.playerIds.has(targetId) && this.gauge[targetId] !== 0) {
             this.gauge[targetId] = 0;
+            this.stateVersion++;
           }
         }
         break;
@@ -70,11 +81,19 @@ export class PaladinTracker extends BaseTracker {
 
   private consumeGauge(characterId: string, amount: number) {
     const current = this.getResource(characterId)!;
-    this.gauge[characterId] = Math.max(0, current - amount);
+    const next = Math.max(0, current - amount);
+    if (this.gauge[characterId] !== next) {
+      this.gauge[characterId] = next;
+      this.stateVersion++;
+    }
   }
 
   private addGauge(characterId: string, amount: number) {
     const current = this.getResource(characterId)!;
-    this.gauge[characterId] = Math.min(100, current + amount);
+    const next = Math.min(100, current + amount);
+    if (this.gauge[characterId] !== next) {
+      this.gauge[characterId] = next;
+      this.stateVersion++;
+    }
   }
 }

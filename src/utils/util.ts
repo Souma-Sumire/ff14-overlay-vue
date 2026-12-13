@@ -197,15 +197,18 @@ const jobToRoleMap: Map<Job, Role> = (() => {
   return map;
 })();
 
+const jobEnumToJobMap = new Map<number, Job>();
+for (const job of allJobs) {
+  jobEnumToJobMap.set(nameToJobEnum[job], job);
+}
+const jobEnumToIconMap = new Map<number, Icon>();
+for (const icon of allIcons) {
+  jobEnumToIconMap.set(iconToJobEnum[icon], icon);
+}
+
 const Util = {
-  jobEnumToJob: (id: number) => {
-    const job = allJobs.find((job: Job) => nameToJobEnum[job] === id);
-    return job ?? "NONE";
-  },
-  jobEnumToIcon: (id: number) => {
-    const icon = allIcons.find((icon: Icon) => iconToJobEnum[icon] === id);
-    return icon ?? "NONE";
-  },
+  jobEnumToJob: (id: number) => jobEnumToJobMap.get(id) ?? "NONE",
+  jobEnumToIcon: (id: number) => jobEnumToIconMap.get(id) ?? "NONE",
   jobToJobEnum: (job: Job) => nameToJobEnum[job],
   jobToRole: (job: Job) => {
     const role = jobToRoleMap.get(job);

@@ -15,6 +15,49 @@ export interface KeigennSkill {
   duration?: DynamicValue;
 }
 
+export interface SkillRosterPlayer {
+  id: string;
+  job: number;
+  name: string;
+  level: number;
+}
+
+// 0: 施放技能 (val = timestamp); 1: 缩减最近施放冷却 (val = reduceMs); 2: 重置全部冷却
+export type SkillCooldownEvent =
+  | [ownerId: string, groupId: number, timestamp: number, op: 0]
+  | [ownerId: string, groupId: number, reduceMs: number, op: 1]
+  | [ownerId: "", groupId: 0, timestamp: 0, op: 2];
+
+export interface SkillResourceSnapshot {
+  resources?: Record<number, Record<string, number>>;
+  schRecitation?: Record<string, boolean>;
+  schLastRecitationUsed?: Record<string, number>;
+}
+
+export interface EncounterSkillHistory {
+  rosters: SkillRosterPlayer[][];
+  cooldownEvents: SkillCooldownEvent[];
+  resourceSnapshots: SkillResourceSnapshot[];
+}
+
+export interface RowPreCalculated {
+  reductionColor: string;
+  amountDisplay: string;
+  damageTypeClass: string;
+  jobIconSrc: string;
+  keigenns: {
+    src: string;
+    usefulClass: string;
+    title: string;
+    duration: string;
+    isPov: boolean;
+    effect: string;
+  }[];
+  originalDamageDisplay: string;
+  hpPercent: number;
+  sortedSkills?: KeySkillSnapshot[];
+}
+
 export interface RowVO {
   key: string;
   time: string;
@@ -43,24 +86,9 @@ export interface RowVO {
   povId: string;
   reduction: number;
   isPvP: boolean;
-  keySkills: KeySkillSnapshot[];
-  preCalculated: {
-    reductionColor: string;
-    amountDisplay: string;
-    damageTypeClass: string;
-    jobIconSrc: string;
-    keigenns: {
-      src: string;
-      usefulClass: string;
-      title: string;
-      duration: string;
-      isPov: boolean;
-      effect: string;
-    }[];
-    originalDamageDisplay: string;
-    hpPercent: number;
-    sortedSkills: KeySkillSnapshot[];
-  };
+  keySkills?: KeySkillSnapshot[];
+  skillCtx?: [rosterIdx: number, cdEventLen: number, resSnapIdx: number];
+  preCalculated?: RowPreCalculated;
 }
 
 export interface KeySkillSnapshot {
@@ -151,12 +179,66 @@ export interface Status {
   canStack?: boolean;
 }
 
+export interface EncounterActor {
+  id: string;
+  name: string;
+  jobEnum: number;
+  hasDuplicate: boolean;
+}
+
+export interface ColumnarEncounterData {
+  formatVersion: 2;
+  count: number;
+  combatStartMs: number;
+  povId: string;
+  strings: string[];
+  actors: EncounterActor[];
+  // 每行定长列
+  timestamps: Float64Array;
+  amounts: Int32Array;
+  currentHps: Int32Array;
+  maxHps: Int32Array;
+  settledHps: Int32Array;
+  syncedHps: Int32Array;
+  reductions: Float32Array;
+  actorIdxs: Uint16Array;
+  actionStrIdxs: Uint16Array;
+  actionCNStrIdxs: Uint16Array;
+  sourceStrIdxs: Uint16Array;
+  idStrIdxs: Uint16Array;
+  // bits 0..3: effectCode, 4..7: typeCode, 8..15: shield(0..255), 16..21: rowFlags, 22..26: targetIndex, 27..31: targetCount
+  metaPacked: Uint32Array;
+  keigennOffsets: Uint32Array;
+  keigennCounts: Uint8Array;
+  skillRosterIdxs: Int16Array;
+  skillCdLens: Int32Array;
+  skillResIdxs: Int32Array;
+  // 展平状态缓冲区：每条状态 5 个 int32 [effectIdNum, effectNameStrIdx, sourceStrIdx, flagsAndCount, remainCentisec]
+  keigennBuf: Int32Array;
+  keigennLen: number;
+  // 预建视图索引（默认隐藏治疗 / 仅死亡 O(1) 直达）
+  nonHealIndices: Int32Array;
+  nonHealCount: number;
+  deathIndices: Int32Array;
+  deathCount: number;
+  // 预采集的去重筛选选项索引（O(唯一项数) 生成表头下拉）
+  nonHealActionStrIdxs: number[];
+  nonHealActionCNStrIdxs: number[];
+  allActionStrIdxs: number[];
+  allActionCNStrIdxs: number[];
+  nonHealActorIdxs: number[];
+  allActorIdxs: number[];
+}
+
 export interface Encounter {
   key: string;
   zoneName: string;
   duration: string;
-  table: RowVO[];
   timestamp: number;
+  formatVersion?: 2;
+  rowCount?: number;
+  columnar?: ColumnarEncounterData;
+  skillHistory?: EncounterSkillHistory;
 }
 
 export type KeigennType = "multiplier" | "absorbed";

@@ -21,27 +21,22 @@ export function calculateCharges(
     };
   }
 
-  // 计算每个槽位的冷却结束时间
-  // 逻辑参考自 keigennRecord2.vue
-  const freeAt: number[] = Array.from({ length: maxCharges }, () => 0);
-  // 我们只关心最近的 maxCharges 次使用，因为早于此的使用产生的 CD 肯定已经转好了
-  const relevantHistory = history.slice(-maxCharges);
-
-  for (let i = 0; i < relevantHistory.length; i++) {
-    const usedAt = relevantHistory[i]!;
-    const prevFreeAt = i > 0 ? freeAt[i - 1]! : 0;
-    // 充能恢复是排队的：要么在上一次恢复后开始，要么在按下技能时开始
-    freeAt[i] = Math.max(usedAt, prevFreeAt) + recastMs;
-  }
-
-  let chargesReady = maxCharges - relevantHistory.length;
+  // 仅关注最近 maxCharges 次使用，且无需分配临时数组
+  const len = history.length;
+  const start = len > maxCharges ? len - maxCharges : 0;
+  let chargesReady = maxCharges - (len - start);
   let recastLeft = 0;
+  let prevFreeAt = 0;
 
-  for (let i = 0; i < relevantHistory.length; i++) {
-    if (timestamp >= freeAt[i]!) {
+  for (let i = start; i < len; i++) {
+    const usedAt = history[i]!;
+    // 充能恢复是排队的：要么在上一次恢复后开始，要么在按下技能时开始
+    const freeAt = (usedAt > prevFreeAt ? usedAt : prevFreeAt) + recastMs;
+    prevFreeAt = freeAt;
+    if (timestamp >= freeAt) {
       chargesReady++;
     } else {
-      recastLeft = Math.max(0, freeAt[i]! - timestamp);
+      recastLeft = freeAt - timestamp;
       break;
     }
   }

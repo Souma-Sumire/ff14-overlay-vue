@@ -67,13 +67,18 @@ const layoutLimitVars = computed(() => {
   };
 });
 
-function getJobSortIndex(jobEnum: number): number {
+function buildJobSortIndexMap(): Map<number, number> {
   const order = getEffectiveJobOrder(store.userOptions.jobOrder);
+  const map = new Map<number, number>();
+  for (let i = 0; i < order.length; i++) {
+    map.set(order[i]!, i);
+  }
+  return map;
+}
+
+function getJobSortIndex(jobEnum: number, indexMap: Map<number, number>): number {
   const normalized = Util.baseJobEnumConverted(jobEnum);
-  const index = order.indexOf(normalized);
-  if (index !== -1) return index;
-  const rawIndex = order.indexOf(jobEnum);
-  return rawIndex === -1 ? Number.MAX_SAFE_INTEGER : rawIndex;
+  return indexMap.get(normalized) ?? indexMap.get(jobEnum) ?? Number.MAX_SAFE_INTEGER;
 }
 
 function getSimpleJobName(jobEnum: number): string {
@@ -154,8 +159,10 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
     entry.hasDuplicateJob = (jobCounts.get(entry.ownerJob) ?? 0) > 1;
   }
 
+  const jobSortIndexMap = buildJobSortIndexMap();
   rows.sort((a, b) => {
-    const jobDiff = getJobSortIndex(a.ownerJob) - getJobSortIndex(b.ownerJob);
+    const jobDiff =
+      getJobSortIndex(a.ownerJob, jobSortIndexMap) - getJobSortIndex(b.ownerJob, jobSortIndexMap);
     if (jobDiff !== 0) return jobDiff;
     if (a.isTarget !== b.isTarget) return a.isTarget ? -1 : 1;
     return a.ownerId.localeCompare(b.ownerId);

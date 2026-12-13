@@ -4,9 +4,18 @@ import { openDB } from "idb";
 const DB_NAME_PREFIX = "souma";
 const dbPromises = new Map<string, Promise<IDBPDatabase>>();
 
-function stripTableField<T>(item: T): Omit<T, "table"> {
-  if (item && typeof item === "object" && "table" in item) {
-    const { table: _table, ...meta } = item as T & { table?: unknown };
+function stripTableField<T>(item: T): Omit<T, "table" | "columnar" | "skillHistory"> {
+  if (
+    item &&
+    typeof item === "object" &&
+    ("table" in item || "columnar" in item || "skillHistory" in item)
+  ) {
+    const {
+      table: _table,
+      columnar: _columnar,
+      skillHistory: _skillHistory,
+      ...meta
+    } = item as T & { table?: unknown; columnar?: unknown; skillHistory?: unknown };
     return meta;
   }
   return item;

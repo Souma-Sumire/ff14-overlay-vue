@@ -1,3 +1,5 @@
+import type { CooldownReduceCallback } from "@/types/JobResource";
+import { parseActTimestampMs } from "@/utils/time";
 import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";
 
@@ -26,6 +28,7 @@ export class PictomancerTracker extends BaseTracker {
   // 记录刚刚消失的涂层，用于判定是破碎还是转化为油性。
   // characterId -> 消失时的日志时间戳
   private pendingTransitions: Record<string, number> = {};
+  private pendingCount = 0;
 
   protected cleanupRedundantPlayers() {
     // 清理不再追踪的 ID
@@ -37,6 +40,7 @@ export class PictomancerTracker extends BaseTracker {
     for (const id in this.pendingTransitions) {
       if (!this.playerIds.has(id)) {
         delete this.pendingTransitions[id];
+        this.pendingCount--;
       }
     }
   }
@@ -44,6 +48,11 @@ export class PictomancerTracker extends BaseTracker {
   public reset() {
     this.activeShields = {};
     this.pendingTransitions = {};
+    this.pendingCount = 0;
+  }
+
+  public hasPendingTransitions(): boolean {
+    return this.pendingCount > 0;
   }
 
   public getResource(_characterId: string): number | undefined {
@@ -54,12 +63,15 @@ export class PictomancerTracker extends BaseTracker {
   private checkPending(
     currentTimestamp: number,
     cooldownTracker: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
   ) {
-    for (const [charId, lostAt] of Object.entries(this.pendingTransitions)) {
+    for (const charId in this.pendingTransitions) {
+      const lostAt = this.pendingTransitions[charId]!;
       if (currentTimestamp - lostAt >= 300) {
         // 观察期内没有观察到转化为油性，判定为破碎
-        this.reduceCooldown(charId, 60000, cooldownTracker);
+        this.reduceCooldown(charId, 60000, cooldownTracker, onCooldownReduce);
         delete this.pendingTransitions[charId];
+        this.pendingCount--;
       }
     }
   }
@@ -68,13 +80,23 @@ export class PictomancerTracker extends BaseTracker {
     type: string,
     splitLine: string[],
     cooldownTracker: Record<string, Record<number, number[]>> = {},
+    parsedTimestamp?: number,
+    onCooldownReduce?: CooldownReduceCallback,
   ) {
-    const timestampStr = splitLine[logDefinitions.GainsEffect?.fields?.timestamp ?? 1];
-    const timestamp = timestampStr ? new Date(timestampStr).getTime() : 0;
-    if (timestamp <= 0) return;
+    const isEffectLine = type === "26" || type === "30";
+    if (!isEffectLine && this.pendingCount === 0) return;
 
-    // 检查一遍观察期
-    this.checkPending(timestamp, cooldownTracker);
+    let timestamp = parsedTimestamp;
+    if (this.pendingCount > 0) {
+      if (timestamp === undefined) {
+        timestamp = parseActTimestampMs(splitLine[1]);
+      }
+      if (Number.isFinite(timestamp) && timestamp > 0) {
+        this.checkPending(timestamp, cooldownTracker, onCooldownReduce);
+      }
+    }
+
+    if (!isEffectLine) return;
 
     switch (type) {
       case "26": // GainsEffect (获得状态)
@@ -85,20 +107,34 @@ export class PictomancerTracker extends BaseTracker {
             splitLine[logDefinitions.GainsEffect.fields.effectId]!,
             16,
           );
+          if (
+            effectId !== PCT_STATUS_IDS.TEMPERA_COAT &&
+            effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA
+          ) {
+            return;
+          }
+          if (timestamp === undefined) {
+            timestamp = parseActTimestampMs(splitLine[1]);
+          }
+          if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+
           const durationStr = splitLine[logDefinitions.GainsEffect.fields.duration];
           const duration = durationStr ? Number.parseFloat(durationStr) : 0;
 
           if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
             // 获得普通涂层
             this.activeShields[targetId] = { type: "coat", expiresAt: timestamp + duration * 1000 };
-          } else if (effectId === PCT_STATUS_IDS.TEMPERA_GRASSA) {
+          } else {
             // 获得油性涂层 (由普通涂层转化而来)
             this.activeShields[targetId] = {
               type: "grassa",
               expiresAt: timestamp + duration * 1000,
             };
             // 成功转化为油性，清空待定标记，防止触发普通破碎
-            delete this.pendingTransitions[targetId];
+            if (this.pendingTransitions[targetId] !== undefined) {
+              delete this.pendingTransitions[targetId];
+              this.pendingCount--;
+            }
           }
         }
         break;
@@ -111,6 +147,16 @@ export class PictomancerTracker extends BaseTracker {
             splitLine[logDefinitions.LosesEffect.fields.effectId]!,
             16,
           );
+          if (
+            effectId !== PCT_STATUS_IDS.TEMPERA_COAT &&
+            effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA
+          ) {
+            return;
+          }
+          if (timestamp === undefined) {
+            timestamp = parseActTimestampMs(splitLine[1]);
+          }
+          if (!Number.isFinite(timestamp) || timestamp <= 0) return;
 
           if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
             const shield = this.activeShields[targetId];
@@ -118,16 +164,17 @@ export class PictomancerTracker extends BaseTracker {
               // 判定是否早于 500ms 结束
               if (shield.expiresAt - timestamp > 500) {
                 // 进入 300ms 观察期，看后续是否有获得油性的日志
+                if (this.pendingTransitions[targetId] === undefined) this.pendingCount++;
                 this.pendingTransitions[targetId] = timestamp;
               }
               delete this.activeShields[targetId];
             }
-          } else if (effectId === PCT_STATUS_IDS.TEMPERA_GRASSA) {
+          } else {
             const shield = this.activeShields[targetId];
             if (shield?.type === "grassa") {
               // 油性涂层无法转化，提前消失直接判定为破碎。减 30s。
               if (shield.expiresAt - timestamp > 500) {
-                this.reduceCooldown(targetId, 30000, cooldownTracker);
+                this.reduceCooldown(targetId, 30000, cooldownTracker, onCooldownReduce);
               }
               delete this.activeShields[targetId];
             }
@@ -147,6 +194,7 @@ export class PictomancerTracker extends BaseTracker {
     characterId: string,
     amountMs: number,
     cooldownTracker: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
   ) {
     const jobCooldowns = cooldownTracker[characterId];
     if (jobCooldowns) {
@@ -155,6 +203,7 @@ export class PictomancerTracker extends BaseTracker {
         // 通过回溯最后一次技能施放的时间戳来“伪造”CD 进度
         const lastIdx = history.length - 1;
         history[lastIdx] = (history[lastIdx] ?? 0) - amountMs;
+        onCooldownReduce?.(characterId, PCT_ACTION_IDS.TEMPERA_COAT, amountMs);
       }
     }
   }

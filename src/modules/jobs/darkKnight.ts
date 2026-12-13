@@ -15,16 +15,26 @@ export class DarkKnightTracker extends BaseTracker {
 
   public reset() {
     this.mp = {};
+    this.stateVersion++;
   }
 
   public getResource(characterId: string): number | undefined {
     return this.mp[characterId] ?? 10000;
   }
 
+  public override exportTrackedState() {
+    const resources: Record<string, number> = {};
+    for (const id of this.playerIds) {
+      resources[id] = this.mp[id] ?? 10000;
+    }
+    return { resources };
+  }
+
   public fill() {
     for (const id of this.playerIds) {
       this.mp[id] = 10000;
     }
+    this.stateVersion++;
   }
 
   public processLine(
@@ -40,8 +50,9 @@ export class DarkKnightTracker extends BaseTracker {
           if (!this.playerIds.has(sourceId)) return;
 
           const currentMp = Number.parseInt(splitLine[logDefinitions.Ability.fields.currentMp]!);
-          if (!Number.isNaN(currentMp)) {
+          if (!Number.isNaN(currentMp) && this.mp[sourceId] !== currentMp) {
             this.mp[sourceId] = currentMp;
+            this.stateVersion++;
           }
         }
         break;
@@ -53,8 +64,9 @@ export class DarkKnightTracker extends BaseTracker {
             const sourceMp = Number.parseInt(
               splitLine[logDefinitions.NetworkUpdateHP.fields.currentMp]!,
             );
-            if (!Number.isNaN(sourceMp)) {
+            if (!Number.isNaN(sourceMp) && this.mp[sourceId] !== sourceMp) {
               this.mp[sourceId] = sourceMp;
+              this.stateVersion++;
             }
           }
         }
@@ -63,7 +75,10 @@ export class DarkKnightTracker extends BaseTracker {
       case "25": // Death
         {
           const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          this.mp[targetId] = 0;
+          if (this.playerIds.has(targetId) && this.mp[targetId] !== 0) {
+            this.mp[targetId] = 0;
+            this.stateVersion++;
+          }
         }
         break;
     }

@@ -1,3 +1,4 @@
+import { parseActTimestampMs } from "@/utils/time";
 import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";
 
@@ -27,10 +28,19 @@ export class SageTracker extends BaseTracker {
   public reset() {
     this.stacks = {};
     this.lastGenTime = {};
+    this.stateVersion++;
   }
 
   public getResource(characterId: string): number | undefined {
     return this.stacks[characterId] ?? 3;
+  }
+
+  public override exportTrackedState() {
+    const resources: Record<string, number> = {};
+    for (const id of this.playerIds) {
+      resources[id] = this.stacks[id] ?? 3;
+    }
+    return { resources };
   }
 
   public fill() {
@@ -39,16 +49,18 @@ export class SageTracker extends BaseTracker {
       this.stacks[id] = 3;
       this.lastGenTime[id] = now;
     }
+    this.stateVersion++;
   }
 
-  public processLine(type: string, splitLine: string[]) {
+  public processLine(
+    type: string,
+    splitLine: string[],
+    _cooldownTracker?: Record<string, Record<number, number[]>>,
+    parsedTimestamp?: number,
+  ) {
     // 并不是每一行都有时间戳或者我们关注的来源
     // 我们主要在 Ability 的时候更新，因为资源读取通常也在 Ability 发生时
     if (type !== "21" && type !== "22" && type !== "25") return;
-
-    const timestampStr = splitLine[1];
-    if (!timestampStr) return;
-    const timestamp = new Date(timestampStr).getTime();
 
     switch (type) {
       case "21": // Ability
@@ -56,6 +68,10 @@ export class SageTracker extends BaseTracker {
         {
           const sourceId = splitLine[logDefinitions.Ability.fields.sourceId]!;
           if (!this.playerIds.has(sourceId)) return; // 只跟踪对应的贤者玩家
+
+          const timestamp =
+            parsedTimestamp !== undefined ? parsedTimestamp : parseActTimestampMs(splitLine[1]);
+          if (Number.isNaN(timestamp)) return;
 
           this.updateStacks(sourceId, timestamp);
 
@@ -83,6 +99,7 @@ export class SageTracker extends BaseTracker {
           if (this.playerIds.has(targetId)) {
             this.stacks[targetId] = 0;
             delete this.lastGenTime[targetId];
+            this.stateVersion++;
           }
         }
         break;
@@ -103,7 +120,11 @@ export class SageTracker extends BaseTracker {
 
     if (generations > 0) {
       const current = this.stacks[characterId] ?? 0;
-      this.stacks[characterId] = Math.min(3, current + generations);
+      const next = Math.min(3, current + generations);
+      if (next !== current) {
+        this.stacks[characterId] = next;
+        this.stateVersion++;
+      }
       this.lastGenTime[characterId] += generations * 20000;
     }
   }
@@ -112,11 +133,16 @@ export class SageTracker extends BaseTracker {
     const current = this.stacks[characterId] || 0;
     if (current > 0) {
       this.stacks[characterId] = current - 1;
+      this.stateVersion++;
     }
   }
 
   private addStack(characterId: string) {
     const current = this.stacks[characterId] || 0;
-    this.stacks[characterId] = Math.min(3, current + 1);
+    const next = Math.min(3, current + 1);
+    if (next !== current) {
+      this.stacks[characterId] = next;
+      this.stateVersion++;
+    }
   }
 }
