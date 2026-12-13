@@ -81,11 +81,13 @@ interface VisibleSlot {
   preCalculated: RowPreCalculated;
   jobIconSrc: string;
   flagText: string;
+  hpPercent: number;
+  shieldBar: number;
 }
 
 function getNarrowFixedColWidths(lang: string) {
   const target = lang === "ja" ? 52 : 42;
-  const amount = lang === "en" || lang === "ja" ? 58 : 52;
+  const amount = lang === "en" || lang === "ja" ? 58 : 56;
   return {
     target,
     amount,
@@ -321,6 +323,10 @@ const visibleSlots = computed<VisibleSlot[]>(() => {
       : row.jobIcon
         ? getCachedJobIconUrl(row.jobIcon, iconType)
         : preCalculated.jobIconSrc;
+    const hpPercent = Math.max(0, Math.min(100, preCalculated.hpPercent));
+    const shieldPercent =
+      row.currentHp <= 0 ? 0 : Math.max(0, Math.min(100, Number(row.shield) || 0));
+    const shieldBar = Math.min(100 - hpPercent, shieldPercent);
     slots.push({
       slotKey: i % pSize,
       physIndex,
@@ -329,6 +335,8 @@ const visibleSlots = computed<VisibleSlot[]>(() => {
       preCalculated,
       jobIconSrc,
       flagText: getRowFlagText(row),
+      hpPercent,
+      shieldBar,
     });
   }
   // 按固定槽位键升序排列，确保 Vue 原地复用 DOM 节点而不重新排序或重建
@@ -1264,7 +1272,7 @@ defineExpose({
                   <span class="action-name-text">{{ String(slot.row[actionKey] ?? "") }}</span>
                 </div>
                 <div class="keigenn-row-cell col-target is-align-center" role="cell">
-                  <div class="target">
+                  <div class="target" :class="{ 'has-hp-bar': userOptions.showTargetHpBar }">
                     <img
                       v-if="slot.jobIconSrc"
                       :class="[
@@ -1278,6 +1286,22 @@ defineExpose({
                       @error="handleJobImgError"
                     />
                     <span v-else class="alt-text">{{ slot.row.job }}</span>
+                    <div
+                      v-if="userOptions.showTargetHpBar && slot.row.maxHp > 0"
+                      class="target-hp-bar"
+                      :class="`cj${userOptions.iconType}`"
+                    >
+                      <div
+                        class="hp-segment"
+                        :class="{ 'is-low': slot.hpPercent <= 25 }"
+                        :style="{ width: `${slot.hpPercent}%` }"
+                      />
+                      <div
+                        v-if="slot.shieldBar > 0"
+                        class="shield-segment"
+                        :style="{ width: `${slot.shieldBar}%` }"
+                      />
+                    </div>
                     <span
                       v-if="slot.row.hasDuplicate && !userOptions.anonymous"
                       class="has-duplicate"
@@ -1544,11 +1568,15 @@ defineExpose({
 }
 
 .col-amount {
-  width: var(--col-amount-w, 52px);
-  min-width: var(--col-amount-w, 52px);
-  max-width: var(--col-amount-w, 52px);
-  flex: 0 0 var(--col-amount-w, 52px);
+  width: var(--col-amount-w, 56px);
+  min-width: var(--col-amount-w, 56px);
+  max-width: var(--col-amount-w, 56px);
+  flex: 0 0 var(--col-amount-w, 56px);
   font-variant-numeric: tabular-nums;
+}
+
+.keigenn-row-cell.col-amount {
+  padding-left: 0;
 }
 
 .col-reduction {
@@ -1967,13 +1995,15 @@ defineExpose({
   position: relative;
 
   .has-duplicate {
-    zoom: 0.8;
+    font-size: 12px;
     position: absolute;
     width: auto;
     text-align: center;
     font-weight: normal;
     right: 4px;
     bottom: 0;
+    transform: scale(0.72);
+    transform-origin: right bottom;
     text-shadow:
       -0.8px 0 0 black,
       0 0.8px 0 black,
@@ -2012,6 +2042,72 @@ defineExpose({
 
     &.cj4 {
       right: 2px;
+    }
+  }
+
+  &.has-hp-bar {
+    flex-direction: column;
+    gap: 1px;
+
+    .has-duplicate {
+      right: 2px;
+      bottom: 3px;
+    }
+
+    .jobIcon {
+      width: 22px;
+      height: 22px;
+
+      &.cj1 {
+        top: 0;
+      }
+
+      &.cj3 {
+        width: 26px;
+        height: 23px;
+        top: 0;
+      }
+    }
+  }
+
+  .target-hp-bar {
+    position: relative;
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    display: flex;
+    flex-shrink: 0;
+
+    &.cj1 {
+      left: -2px;
+    }
+
+    &.cj2 {
+      right: 4px;
+    }
+
+    &.cj3 {
+      width: 24px;
+    }
+
+    &.cj4 {
+      right: 2px;
+    }
+
+    .hp-segment {
+      height: 100%;
+      background: #4caf50;
+
+      &.is-low {
+        background: #ff5252;
+      }
+    }
+
+    .shield-segment {
+      height: 100%;
+      background: #f5b731;
     }
   }
 }

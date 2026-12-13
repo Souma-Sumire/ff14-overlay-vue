@@ -393,6 +393,7 @@
       "targetTypeIcon": "ジョブアイコン",
       "targetTypeJob": "ジョブ名",
       "iconType": "ジョブアイコン",
+      "showTargetHpBar": "ミニHPバーを表示",
       "minimize": "起動時に自動格納",
       "minimizeStyle": "最小化表示",
       "skillLayout": "CD表示形式",

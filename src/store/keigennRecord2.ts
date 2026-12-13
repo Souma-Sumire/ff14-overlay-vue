@@ -10,6 +10,7 @@ export interface KeigennUserOptions {
   opacity: number;
   targetType: "icon" | "job";
   iconType: number;
+  showTargetHpBar: boolean;
   parseAA: boolean;
   parseDoT: boolean;
   minimize: boolean;
@@ -41,6 +42,7 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   opacity: 0.9, // 透明度
   targetType: "icon", // 显示目标图标
   iconType: 2, // 目标图标类型
+  showTargetHpBar: true, // 在目标下方显示迷你血量条
   parseAA: true, // 解析自动攻击
   parseDoT: false, // 解析DoT
   minimize: false, // 启动时迷你化

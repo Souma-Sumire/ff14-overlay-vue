@@ -393,6 +393,7 @@
       "targetTypeIcon": "職業圖示",
       "targetTypeJob": "職業名稱",
       "iconType": "職業圖示樣式",
+      "showTargetHpBar": "目標下方顯示迷你血條",
       "minimize": "啟動時自動收起",
       "minimizeStyle": "縮小樣式",
       "skillLayout": "冷卻彈窗佈局",

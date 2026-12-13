@@ -393,6 +393,7 @@
       "targetTypeIcon": "Job Icon",
       "targetTypeJob": "Job Name",
       "iconType": "Job Icon Style",
+      "showTargetHpBar": "Show Mini HP Bar",
       "minimize": "Minimize on Startup",
       "minimizeStyle": "Minimized Style",
       "skillLayout": "Cooldown Layout",

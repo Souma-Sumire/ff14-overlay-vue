@@ -1195,6 +1195,7 @@ function buildActUrl(): string {
   if (userOptions.opacity !== 0.9) q.set("opacity", String(userOptions.opacity));
   if (userOptions.targetType !== "icon") q.set("targetType", userOptions.targetType);
   if (userOptions.iconType !== 2) q.set("iconType", String(userOptions.iconType));
+  if (userOptions.showTargetHpBar !== true) q.set("showTargetHpBar", "0");
   if (userOptions.parseAA !== true) q.set("parseAA", "0");
   if (userOptions.parseDoT !== false) q.set("parseDoT", "1");
   if (userOptions.minimize !== false) q.set("minimize", "1");
@@ -1636,6 +1637,13 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   </span>
                 </button>
               </div>
+            </div>
+            <div class="setting-row">
+              <SettingLabel
+                :label="$t('keigennRecord.settings.showTargetHpBar')"
+                :reset-keys="['showTargetHpBar']"
+              />
+              <input v-model="userOptions.showTargetHpBar" type="checkbox" />
             </div>
             <div class="setting-row setting-wrap-row">
               <SettingLabel
