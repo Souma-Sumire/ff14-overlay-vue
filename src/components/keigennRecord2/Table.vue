@@ -1264,7 +1264,22 @@ defineExpose({
                       data-hover-mode="death-recap"
                       data-action="pin-death-recap"
                     >
-                      {{ deathRecapText }}
+                      <svg
+                        class="death-recap-icon"
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                      <span>{{ deathRecapText }}</span>
                     </span>
                   </div>
                 </div>
@@ -1867,12 +1882,21 @@ defineExpose({
 }
 
 .row-death {
-  background-color: rgba(90, 14, 14, 0.36);
-  box-shadow: inset 2px 0 0 #ff5252;
+  background: linear-gradient(90deg, rgba(165, 28, 28, 0.28) 0%, rgba(120, 20, 20, 0.18) 100%);
   cursor: pointer;
+  transition: background 0.15s;
 
   .table-container:not(.is-scrolling) &:hover {
-    background-color: rgba(110, 18, 18, 0.48);
+    background: linear-gradient(90deg, rgba(185, 34, 34, 0.36) 0%, rgba(135, 24, 24, 0.26) 100%);
+
+    .only-this-player-inline {
+      color: #e4e9f0;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .death-recap-inline {
+      color: #ffd6d6;
+    }
   }
 
   .keigenn-row-cell {
@@ -1909,7 +1933,7 @@ defineExpose({
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 28px;
   text-align: left;
   cursor: pointer;
@@ -1959,42 +1983,50 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   height: 18px;
-  line-height: 16px;
-  padding: 0 5px;
-  font-size: 10.5px;
+  line-height: 18px;
+  font-size: 12px;
   font-weight: 500;
-  border-radius: 0;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 .only-this-player-inline {
-  color: #b7c0cc;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  color: #c4ccd8;
+  background: rgba(255, 255, 255, 0.08);
 
   &.is-active {
     color: #ffffff;
-    background: rgba(64, 158, 255, 0.25);
-    border-color: rgba(64, 158, 255, 0.65);
+    background: rgba(64, 158, 255, 0.28);
+    border-color: rgba(64, 158, 255, 0.55);
   }
 
   &:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.32);
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.18) !important;
   }
 }
 
 .death-recap-inline {
-  color: #ffd3d3;
-  background: rgba(255, 82, 82, 0.14);
-  border: 1px solid rgba(255, 82, 82, 0.38);
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: #ffb4b4;
+  background: transparent;
+
+  .death-recap-icon {
+    flex-shrink: 0;
+  }
 
   &:hover {
-    color: #ffffff;
-    background: rgba(255, 82, 82, 0.28);
-    border-color: rgba(255, 82, 82, 0.65);
+    color: #ffffff !important;
+    background: rgba(255, 82, 82, 0.18) !important;
   }
 }
 
