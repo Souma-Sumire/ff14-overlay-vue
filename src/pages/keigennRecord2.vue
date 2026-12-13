@@ -304,11 +304,15 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   });
   if (isPush.value) {
     data.value.push(entry);
-    select.value = data.value.length - 1;
   } else {
     data.value.unshift(entry);
-    select.value = 0;
   }
+  for (let i = data.value.length - 1; i >= 0; i--) {
+    if (data.value[i]!.key === "init") {
+      data.value.splice(i, 1);
+    }
+  }
+  select.value = data.value.indexOf(entry);
   return { entry, created: true };
 }
 
@@ -338,20 +342,40 @@ const engine = new KeigennLogEngine(
       scheduleLiveTableFlush();
     },
     onEncounterFinished(enc) {
-      const target =
-        enc.builder.data.count > 0
-          ? ensureActiveEncounterEntry(enc).entry
-          : findActiveEncounterEntry(enc);
-      if (target) {
-        syncActiveEncounterHeader(enc, target);
+      if (enc.builder.data.count === 0) {
+        const emptyTarget = findActiveEncounterEntry(enc);
+        if (emptyTarget && emptyTarget.key !== "init") {
+          const removedIdx = data.value.indexOf(emptyTarget);
+          if (removedIdx !== -1) {
+            data.value.splice(removedIdx, 1);
+            if (data.value.length === 0) {
+              data.value = [createEmptyEncounter()];
+              select.value = 0;
+            } else if (select.value === removedIdx) {
+              select.value = isPush.value ? data.value.length - 1 : 0;
+            } else if (select.value > removedIdx) {
+              select.value--;
+            }
+          }
+        }
+        if (liveFlushRafId !== null) {
+          cancelAnimationFrame(liveFlushRafId);
+          liveFlushRafId = null;
+        }
+        activeEncounterVersion.value++;
+        triggerRef(data);
+        return;
       }
+
+      const target = ensureActiveEncounterEntry(enc).entry;
+      syncActiveEncounterHeader(enc, target);
       if (liveFlushRafId !== null) {
         cancelAnimationFrame(liveFlushRafId);
         liveFlushRafId = null;
       }
       activeEncounterVersion.value++;
       triggerRef(data);
-      if (target) scheduleStopCombatPersistence(target);
+      scheduleStopCombatPersistence(target);
     },
   },
 );
@@ -577,7 +601,7 @@ async function loadStorage() {
         const expiredKeys: string[] = [];
 
         const filtered = loadData.filter((v) => {
-          if (v.formatVersion !== 2) {
+          if (v.formatVersion !== 2 || !isStorableEncounter(v)) {
             expiredKeys.push(v.key);
             return false;
           }
@@ -697,8 +721,9 @@ function formatTimestamp(ms: number): string {
 }
 
 function getEncounterLabel(encounter: Encounter): string {
-  if (!encounter.zoneName) return "";
-  return `${encounter.zoneName} - [${encounter.duration}] ${formatTimestamp(encounter.timestamp)}`;
+  if (encounter.key === "init" || encounter.timestamp <= 0) return "";
+  const timeText = `[${encounter.duration}] ${formatTimestamp(encounter.timestamp)}`;
+  return encounter.zoneName ? `${encounter.zoneName} - ${timeText}` : timeText;
 }
 
 const hasAnyEncounterData = computed(() =>
