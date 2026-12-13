@@ -634,7 +634,13 @@ function applyHoverTarget(el: EventTarget | null) {
       const mode = trigger.dataset.hoverMode as "amount" | "skills" | "death-recap" | "status";
       const statusIdx =
         trigger.dataset.statusIndex !== undefined ? Number(trigger.dataset.statusIndex) : -1;
-      handleHover(row, physIdx, mode, trigger, statusIdx);
+      const anchorEl =
+        mode === "amount" && !trigger.classList.contains("col-amount")
+          ? ((trigger
+              .closest(".keigenn-table-row")
+              ?.querySelector(".col-amount") as HTMLElement | null) ?? trigger)
+          : trigger;
+      handleHover(row, physIdx, mode, anchorEl, statusIdx);
       return;
     }
   }
@@ -1271,7 +1277,12 @@ defineExpose({
                 <div class="keigenn-row-cell col-action is-align-center" role="cell">
                   <span class="action-name-text">{{ String(slot.row[actionKey] ?? "") }}</span>
                 </div>
-                <div class="keigenn-row-cell col-target is-align-center" role="cell">
+                <div
+                  class="keigenn-row-cell col-target is-align-center"
+                  role="cell"
+                  :data-row-index="slot.physIndex"
+                  data-hover-mode="amount"
+                >
                   <div class="target" :class="{ 'has-hp-bar': userOptions.showTargetHpBar }">
                     <img
                       v-if="slot.jobIconSrc"
@@ -1310,8 +1321,13 @@ defineExpose({
                     </span>
                   </div>
                 </div>
-                <div class="keigenn-row-cell col-amount is-align-right" role="cell">
-                  <span class="amount" :data-row-index="slot.physIndex" data-hover-mode="amount">
+                <div
+                  class="keigenn-row-cell col-amount is-align-right"
+                  role="cell"
+                  :data-row-index="slot.physIndex"
+                  data-hover-mode="amount"
+                >
+                  <span class="amount">
                     <span :class="slot.preCalculated.damageTypeClass">{{
                       slot.preCalculated.amountDisplay
                     }}</span>
@@ -1798,11 +1814,6 @@ defineExpose({
 
 .amount {
   display: inline-block;
-  border-bottom: 1px dashed transparent;
-
-  &:hover {
-    border-bottom-color: rgba(255, 255, 255, 0.35);
-  }
 }
 
 .context-menu {
