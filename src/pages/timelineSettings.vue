@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { ITimeline, ITimelineLine } from "@/types/timeline";
 import {
+  ArrowDown,
   CopyDocument,
   QuestionFilled,
   Refresh,
@@ -45,6 +46,9 @@ import {
   ElCheckbox,
   ElDialog,
   ElDrawer,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
   ElForm,
   ElFormItem,
   ElIcon,
@@ -949,6 +953,21 @@ function openHealerBook() {
   window.open("https://xivhealer.cn/", "_blank", "noopener,noreferrer");
 }
 
+function openXivMitComposer() {
+  window.open("https://github.com/etnAtker/xiv-mit-composer", "_blank", "noopener,noreferrer");
+}
+
+function handleToolCommand(command: string) {
+  if (command === "mitigation") openMitigationGenerator();
+  else if (command === "healerBook") openHealerBook();
+  else if (command === "xivMitComposer") openXivMitComposer();
+}
+
+function handleDocCommand(command: string) {
+  if (command === "syntax") openMarkdown();
+  else if (command === "docs") openDocs();
+}
+
 function fflogsImportClick() {
   showFFlogsDialog.value = true;
 }
@@ -1077,7 +1096,9 @@ init();
     <header class="page-header">
       <div class="header-title-group">
         <h1 class="page-title">时间轴管理</h1>
-        <span class="timeline-count">共 {{ allTimelinesRef.length }} 条</span>
+        <span v-if="allTimelinesRef.length > 0" class="timeline-count">
+          共 {{ allTimelinesRef.length }} 条
+        </span>
       </div>
 
       <div class="header-status-group">
@@ -1116,6 +1137,46 @@ init();
           </div>
         </el-popover>
 
+        <el-dropdown trigger="click" @command="handleToolCommand">
+          <el-button size="default">
+            排轴工具<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="mitigation">
+                <span class="dropdown-item-row">
+                  <span>减伤规划器</span>
+                  <span class="dropdown-item-meta">站内</span>
+                </span>
+              </el-dropdown-item>
+              <el-dropdown-item divided command="healerBook">
+                <span class="dropdown-item-row">
+                  <span>HealerBook</span>
+                  <span class="dropdown-item-meta">第三方</span>
+                </span>
+              </el-dropdown-item>
+              <el-dropdown-item command="xivMitComposer">
+                <span class="dropdown-item-row">
+                  <span>XIV Mit Composer</span>
+                  <span class="dropdown-item-meta">第三方</span>
+                </span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
+        <el-dropdown trigger="click" @command="handleDocCommand">
+          <el-button size="default">
+            帮助文档<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="syntax">时间轴语法</el-dropdown-item>
+              <el-dropdown-item command="docs">在线文档</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button :icon="Setting" size="default" @click="showSettings = true">
           参数设置
         </el-button>
@@ -1123,32 +1184,24 @@ init();
       </div>
     </header>
 
-    <section class="action-bar" aria-label="时间轴操作">
+    <input
+      ref="fileInputRef"
+      type="file"
+      accept=".json,.txt,application/json,text/plain"
+      style="display: none"
+      @change="handleImportFileChange"
+    />
+
+    <section v-if="allTimelinesRef.length > 0" class="action-bar" aria-label="时间轴操作">
       <div class="primary-actions">
         <el-button type="primary" @click="fflogsImportClick">从 FFlogs 生成</el-button>
         <el-button @click="createNewTimeline">手动编写</el-button>
+      </div>
+      <div class="data-actions">
         <el-button @click="importTimelineData">导入字符串</el-button>
         <el-button @click="triggerImportFile">导入文件</el-button>
-        <input
-          ref="fileInputRef"
-          type="file"
-          accept=".json,.txt,application/json,text/plain"
-          style="display: none"
-          @change="handleImportFileChange"
-        />
-        <el-button
-          :disabled="allTimelinesRef.length === 0"
-          @click="exportTimelines(allTimelinesRef)"
-        >
-          导出全部
-        </el-button>
+        <el-button @click="exportTimelines(allTimelinesRef)">导出全部</el-button>
       </div>
-      <nav class="external-links" aria-label="相关工具与文档">
-        <el-button @click="openDocs">在线文档</el-button>
-        <el-button @click="openMitigationGenerator">减伤规划器</el-button>
-        <el-button @click="openHealerBook">HealerBook</el-button>
-        <el-button @click="openMarkdown">时间轴语法</el-button>
-      </nav>
     </section>
 
     <main class="main-content">
@@ -1318,11 +1371,12 @@ init();
 
       <section v-else class="empty-state">
         <p class="empty-title">暂无时间轴</p>
-        <p class="empty-desc">可以从 FFlogs 战斗记录一键生成，或手动编写、粘贴分享字符串导入。</p>
+        <p class="empty-desc">可以从 FFlogs 战斗记录生成，或手动编写、导入已有的时间轴。</p>
         <div class="empty-actions">
           <el-button type="primary" @click="fflogsImportClick">从 FFlogs 生成</el-button>
           <el-button @click="createNewTimeline">手动编写</el-button>
           <el-button @click="importTimelineData">导入字符串</el-button>
+          <el-button @click="triggerImportFile">导入文件</el-button>
         </div>
       </section>
     </main>
@@ -1896,7 +1950,7 @@ init();
 }
 
 .primary-actions,
-.external-links,
+.data-actions,
 .batch-actions,
 .row-actions,
 .empty-actions,
@@ -1914,11 +1968,25 @@ init();
   gap: 10px;
 }
 
-.external-links {
+.data-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.dropdown-item-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-width: 150px;
+}
+
+.dropdown-item-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .main-content {
