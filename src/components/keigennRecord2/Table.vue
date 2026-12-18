@@ -505,6 +505,7 @@ function getStatusEffect({ type, effect }: RowVO, status?: Status) {
     status.performance.physics === multiplier && status.performance.magic === multiplier;
   return {
     type: t(appliesToBoth ? "keigennRecord.allDamage" : `keigennRecord.${type}`),
+    typeClass: appliesToBoth ? "all-damage" : type,
     value: `${increased ? "+" : "−"}${percent}%`,
     increased,
   };
@@ -1528,7 +1529,9 @@ defineExpose({
                   </div>
                 </div>
                 <div v-if="hoveredStatusInfo.effect" class="status-popover-effect">
-                  <span class="status-popover-sub">{{ hoveredStatusInfo.effect.type }}</span>
+                  <span :class="hoveredStatusInfo.effect.typeClass">
+                    {{ hoveredStatusInfo.effect.type }}
+                  </span>
                   <strong
                     class="status-popover-value"
                     :class="{ 'is-increased': hoveredStatusInfo.effect.increased }"
@@ -2254,6 +2257,9 @@ defineExpose({
   }
 }
 
+.all-damage {
+  color: #eaca84;
+}
 .physics {
   color: rgb(255, 100, 100);
 }
