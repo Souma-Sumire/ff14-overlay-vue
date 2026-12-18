@@ -7,6 +7,7 @@ import type {
   EncounterSkillHistory,
   RowPreCalculated,
   RowVO,
+  Status,
 } from "@/types/keigennRecord2";
 import { onClickOutside, useElementSize } from "@vueuse/core";
 import { ElEmpty, ElMessage } from "element-plus";
@@ -481,6 +482,34 @@ function updateRecapData(deathRow: RowVO, deathRowIdx: number) {
   });
 }
 
+function getStatusEffect({ type, effect }: RowVO, status?: Status) {
+  if (
+    !status ||
+    status.type === "absorbed" ||
+    (type !== "physics" && type !== "magic" && type !== "darkness") ||
+    effect === "heal" ||
+    effect === "dodge" ||
+    effect === "instant death" ||
+    effect === "death"
+  ) {
+    return null;
+  }
+
+  const multiplier = status.performance[type];
+  if (multiplier === 1) return null;
+
+  const stacks = status.canStack && status.count >= 1 && status.count <= 16 ? status.count : 1;
+  const percent = Number((Math.abs(multiplier - 1) * stacks * 100).toFixed(2));
+  const increased = multiplier > 1;
+  const appliesToBoth =
+    status.performance.physics === multiplier && status.performance.magic === multiplier;
+  return {
+    type: t(appliesToBoth ? "keigennRecord.allDamage" : `keigennRecord.${type}`),
+    value: `${increased ? "+" : "−"}${percent}%`,
+    increased,
+  };
+}
+
 const hoveredStatusInfo = computed(() => {
   if (tooltipMode.value !== "status" || !hoveredRow.value) return null;
   const idx = hoveredStatusIndex.value;
@@ -494,6 +523,7 @@ const hoveredStatusInfo = computed(() => {
     name,
     source: raw?.source ?? "",
     duration: pre?.duration || raw?.remainingDuration || "",
+    effect: getStatusEffect(hoveredRow.value, raw),
     isPov: pre?.isPov ?? raw?.isPov ?? false,
   };
 });
@@ -1473,29 +1503,38 @@ defineExpose({
             </template>
 
             <template v-else-if="hoveredRow && tooltipMode === 'status' && hoveredStatusInfo">
-              <div class="status-popover-content">
-                <img
-                  v-if="hoveredStatusInfo.src"
-                  :src="hoveredStatusInfo.src"
-                  class="status-popover-icon"
-                  @error="handleImgError"
-                />
-                <div class="status-popover-meta">
-                  <span class="status-popover-name">{{ hoveredStatusInfo.name }}</span>
-                  <span
-                    v-if="hoveredStatusInfo.source || hoveredStatusInfo.duration"
-                    class="status-popover-sub"
+              <div
+                class="status-popover-content"
+                :class="{ 'has-effect': hoveredStatusInfo.effect }"
+              >
+                <div class="status-popover-identity">
+                  <img
+                    v-if="hoveredStatusInfo.src"
+                    :src="hoveredStatusInfo.src"
+                    class="status-popover-icon"
+                    alt=""
+                    @error="handleImgError"
+                  />
+                  <div class="status-popover-meta">
+                    <div class="status-popover-heading">
+                      <span class="status-popover-name">{{ hoveredStatusInfo.name }}</span>
+                      <span v-if="hoveredStatusInfo.duration" class="status-popover-sub">
+                        ({{ hoveredStatusInfo.duration }}s)
+                      </span>
+                    </div>
+                    <span v-if="hoveredStatusInfo.source" class="status-popover-sub">
+                      {{ hoveredStatusInfo.source }}
+                    </span>
+                  </div>
+                </div>
+                <div v-if="hoveredStatusInfo.effect" class="status-popover-effect">
+                  <span class="status-popover-sub">{{ hoveredStatusInfo.effect.type }}</span>
+                  <strong
+                    class="status-popover-value"
+                    :class="{ 'is-increased': hoveredStatusInfo.effect.increased }"
                   >
-                    <template v-if="hoveredStatusInfo.source">{{
-                      hoveredStatusInfo.source
-                    }}</template>
-                    <template v-if="hoveredStatusInfo.source && hoveredStatusInfo.duration">
-                      ·
-                    </template>
-                    <template v-if="hoveredStatusInfo.duration"
-                      >{{ hoveredStatusInfo.duration }}s</template
-                    >
-                  </span>
+                    {{ hoveredStatusInfo.effect.value }}
+                  </strong>
                 </div>
               </div>
             </template>
@@ -2272,11 +2311,17 @@ defineExpose({
   }
 
   .status-popover-content {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 110px;
     max-width: 240px;
+
+    &.has-effect {
+      min-width: 112px;
+    }
+
+    .status-popover-identity {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
 
     .status-popover-icon {
       width: 16px;
@@ -2292,6 +2337,15 @@ defineExpose({
       min-width: 0;
     }
 
+    .status-popover-heading {
+      display: flex;
+      gap: 3px;
+
+      .status-popover-sub {
+        flex: none;
+      }
+    }
+
     .status-popover-name {
       font-size: 12px;
       font-weight: 600;
@@ -2302,11 +2356,29 @@ defineExpose({
     }
 
     .status-popover-sub {
-      font-size: 11px;
       color: #9ba4b2;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .status-popover-effect {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+      padding-top: 3px;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .status-popover-value {
+      color: #82d8c4;
+      font-weight: 600;
+      white-space: nowrap;
+
+      &.is-increased {
+        color: #ffab9b;
+      }
     }
   }
 }

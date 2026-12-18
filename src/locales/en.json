@@ -334,6 +334,7 @@
     "direct hit damage": "Direct Hit",
     "crit direct hit damage": "Crit Direct Hit",
     "physics": "Physical",
+    "allDamage": "All",
     "magic": "Magic",
     "darkness": "Darkness",
     "dot": "DoT",

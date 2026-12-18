@@ -334,6 +334,7 @@
     "direct hit damage": "ダイレクトヒット",
     "crit direct hit damage": "クリティカルダイレクトヒット",
     "physics": "物理",
+    "allDamage": "すべて",
     "magic": "魔法",
     "darkness": "闇",
     "dot": "継続ダメージ",
