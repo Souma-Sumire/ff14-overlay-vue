@@ -1,8 +1,231 @@
 diff --git a/cactbot/resources/overlay_plugin_api.ts b/cactbot/resources/overlay_plugin_api.ts
-index b08e4d0b7..b99e74301 100644
+index b08e4d0b7..e90e66065 100644
 --- a/cactbot/resources/overlay_plugin_api.ts
 +++ b/cactbot/resources/overlay_plugin_api.ts
-@@ -76,15 +76,28 @@ const sendMessage = (
+@@ -54,10 +54,222 @@ type Subscriber<T> = {
+ type EventParameter = Parameters<EventMap[EventType]>[0];
+ type VoidFunc<T> = (...args: T[]) => void;
+ 
++export type OverlayWsState = {
++  wsUrl: string | null;
++  readyState: number | null;
++  lastErrorName: string | null;
++  lastErrorMessage: string | null;
++  lastCloseCode: number | null;
++  lastCloseReason: string | null;
++  hasEverConnected: boolean;
++  attemptCount: number;
++  lastAttemptDurationMs: number | null;
++};
++
+ let inited = false;
++let hashChangeBound = false;
+ 
+ let wsUrl: string | null = null;
+ let ws: WebSocket | null = null;
++let connectSeq = 0;
++let reconnectTimer: number | null = null;
++let waitForApiTimer: number | null = null;
++
++const wsState: OverlayWsState = {
++  wsUrl: null,
++  readyState: null,
++  lastErrorName: null,
++  lastErrorMessage: null,
++  lastCloseCode: null,
++  lastCloseReason: null,
++  hasEverConnected: false,
++  attemptCount: 0,
++  lastAttemptDurationMs: null,
++};
++
++export const getOverlayWsUrl = (): string | null => {
++  if (typeof window === 'undefined')
++    return null;
++  const hashQueryIdx = window.location.hash.indexOf('?');
++  if (hashQueryIdx > -1) {
++    const hashVal = new URLSearchParams(window.location.hash.slice(hashQueryIdx + 1)).get(
++      'OVERLAY_WS',
++    );
++    if (hashVal !== null)
++      return hashVal.trim();
++  }
++  const searchVal = new URLSearchParams(window.location.search).get('OVERLAY_WS');
++  return searchVal !== null ? searchVal.trim() : null;
++};
++
++export const getOverlayWsState = (): OverlayWsState => ({
++  ...wsState,
++  readyState: ws ? ws.readyState : wsState.readyState,
++});
++
++const clearTimers = (): void => {
++  if (reconnectTimer !== null) {
++    window.clearTimeout(reconnectTimer);
++    reconnectTimer = null;
++  }
++  if (waitForApiTimer !== null) {
++    window.clearTimeout(waitForApiTimer);
++    waitForApiTimer = null;
++  }
++};
++
++const rejectPendingResponses = (reason: string): void => {
++  const err = new Error(reason);
++  for (const key of Object.keys(responsePromises)) {
++    const idx = Number(key);
++    const promiseFuncs = responsePromises[idx];
++    if (promiseFuncs) {
++      promiseFuncs.reject(err);
++      delete responsePromises[idx];
++    }
++  }
++};
++
++const connectWs = (targetUrl: string): void => {
++  clearTimers();
++  const seq = ++connectSeq;
++  const startedAt = Date.now();
++  wsUrl = targetUrl;
++  wsState.wsUrl = targetUrl;
++  wsState.readyState = null;
++  wsState.attemptCount++;
++
++  let socket: WebSocket;
++  try {
++    socket = new WebSocket(targetUrl);
++  } catch (e) {
++    // 同步构造异常（如 SecurityError/SyntaxError）不启动死循环重连
++    ws = null;
++    wsState.readyState = null;
++    wsState.lastAttemptDurationMs = Date.now() - startedAt;
++    if (e instanceof Error) {
++      wsState.lastErrorName = e.name || 'Error';
++      wsState.lastErrorMessage = e.message || null;
++    } else {
++      wsState.lastErrorName = 'Error';
++      wsState.lastErrorMessage = String(e);
++    }
++    return;
++  }
++
++  ws = socket;
++  wsState.readyState = socket.readyState;
++
++  socket.addEventListener('error', (e) => {
++    if (seq !== connectSeq)
++      return;
++    console.error(e);
++    wsState.readyState = socket.readyState;
++    if (!wsState.lastErrorName)
++      wsState.lastErrorName = 'WebSocketError';
++  });
++
++  socket.addEventListener('open', () => {
++    if (seq !== connectSeq)
++      return;
++    console.log('Connected!');
++    wsState.readyState = socket.readyState;
++    wsState.lastAttemptDurationMs = Date.now() - startedAt;
++    wsState.lastErrorName = null;
++    wsState.lastErrorMessage = null;
++    wsState.lastCloseCode = null;
++    wsState.lastCloseReason = null;
++    wsState.hasEverConnected = true;
++
++    const q = queue ?? [];
++    queue = null;
++
++    sendMessage({
++      call: 'subscribe',
++      events: Object.keys(subscribers),
++    });
++
++    for (const msg of q) {
++      if (!Array.isArray(msg))
++        sendMessage(msg);
++    }
++  });
++
++  socket.addEventListener('message', (_msg) => {
++    if (seq !== connectSeq)
++      return;
++    try {
++      if (typeof _msg.data !== 'string') {
++        console.error('Invalid message data received: ', _msg);
++        return;
++      }
++      const msg = JSON.parse(_msg.data) as EventParameter & BaseResponse;
++
++      const promiseFuncs = msg?.rseq !== undefined ? responsePromises[msg.rseq] : undefined;
++      if (msg.rseq !== undefined && promiseFuncs) {
++        if (msg['$error'])
++          promiseFuncs.reject(msg);
++        else
++          promiseFuncs.resolve(msg);
++        delete responsePromises[msg.rseq];
++      } else {
++        processEvent(msg);
++      }
++    } catch (e) {
++      console.error('Invalid message received: ', _msg);
++      return;
++    }
++  });
++
++  socket.addEventListener('close', (e) => {
++    if (seq !== connectSeq)
++      return;
++    queue = [];
++    wsState.readyState = socket.readyState;
++    wsState.lastAttemptDurationMs = Date.now() - startedAt;
++    wsState.lastCloseCode = e.code;
++    wsState.lastCloseReason = e.reason || null;
++
++    console.log('Trying to reconnect...');
++    // Don't spam the server with retries.
++    reconnectTimer = window.setTimeout(() => {
++      if (seq !== connectSeq || wsUrl === null)
++        return;
++      connectWs(wsUrl);
++    }, 300);
++  });
++};
++
++export const reconnectOverlayWs = (nextUrl?: string): void => {
++  if (typeof window === 'undefined')
++    return;
++  const target = nextUrl !== undefined ? nextUrl : getOverlayWsUrl();
++  clearTimers();
++  connectSeq++;
++  if (ws) {
++    const oldWs = ws;
++    ws = null;
++    try {
++      oldWs.close();
++    } catch (e) {
++      console.error(e);
++    }
++  }
++  rejectPendingResponses('WebSocket reconnecting');
++  queue = [];
++  wsState.readyState = null;
++  wsState.lastErrorName = null;
++  wsState.lastErrorMessage = null;
++  wsState.lastCloseCode = null;
++  wsState.lastCloseReason = null;
++  wsState.attemptCount = 0;
++  wsState.lastAttemptDurationMs = null;
++  wsUrl = target;
++  wsState.wsUrl = target;
++
++  if (target !== null)
++    connectWs(target);
++};
+ let queue: (
+   | { [s: string]: unknown }
+   | [{ [s: string]: unknown }, ((value: string | null) => unknown) | undefined]
+@@ -76,15 +288,28 @@ const sendMessage = (
    cb?: (value: string | null) => unknown,
  ): void => {
    if (ws) {
@@ -36,34 +259,107 @@ index b08e4d0b7..b99e74301 100644
    }
  };
  
-@@ -209,11 +222,10 @@ export const init = (): void => {
+@@ -144,6 +369,12 @@ const callOverlayHandlerInternal: IOverlayHandler = (
+   };
+   let p: Promise<unknown>;
+ 
++  if (wsUrl !== null && !ws) {
++    return Promise.reject(
++      new Error(wsState.lastErrorMessage ?? wsState.lastErrorName ?? 'WebSocket unavailable'),
++    );
++  }
++
+   if (ws) {
+     msg.rseq = rseqCounter++;
+     p = new Promise((resolve, reject) => {
+@@ -209,74 +440,26 @@ export const init = (): void => {
      return;
  
    if (typeof window !== 'undefined') {
 -    wsUrl = new URLSearchParams(window.location.search).get('OVERLAY_WS');
-+    wsUrl = new URLSearchParams(window.location.href.split('?')[1]).get('OVERLAY_WS');
-     if (wsUrl !== null) {
-       const connectWs = function(wsUrl: string) {
-         ws = new WebSocket(wsUrl);
+-    if (wsUrl !== null) {
+-      const connectWs = function(wsUrl: string) {
+-        ws = new WebSocket(wsUrl);
 -
-         ws.addEventListener('error', (e) => {
-           console.error(e);
-         });
-@@ -260,12 +272,12 @@ export const init = (): void => {
-         });
- 
-         ws.addEventListener('close', () => {
+-        ws.addEventListener('error', (e) => {
+-          console.error(e);
+-        });
+-
+-        ws.addEventListener('open', () => {
+-          console.log('Connected!');
+-
+-          const q = queue ?? [];
 -          queue = null;
-+          queue = [];
- 
-           console.log('Trying to reconnect...');
-           // Don't spam the server with retries.
-           window.setTimeout(() => {
+-
+-          sendMessage({
+-            call: 'subscribe',
+-            events: Object.keys(subscribers),
+-          });
+-
+-          for (const msg of q) {
+-            if (!Array.isArray(msg))
+-              sendMessage(msg);
+-          }
+-        });
+-
+-        ws.addEventListener('message', (_msg) => {
+-          try {
+-            if (typeof _msg.data !== 'string') {
+-              console.error('Invalid message data received: ', _msg);
+-              return;
+-            }
+-            const msg = JSON.parse(_msg.data) as EventParameter & BaseResponse;
+-
+-            const promiseFuncs = msg?.rseq !== undefined ? responsePromises[msg.rseq] : undefined;
+-            if (msg.rseq !== undefined && promiseFuncs) {
+-              if (msg['$error'])
+-                promiseFuncs.reject(msg);
+-              else
+-                promiseFuncs.resolve(msg);
+-              delete responsePromises[msg.rseq];
+-            } else {
+-              processEvent(msg);
+-            }
+-          } catch (e) {
+-            console.error('Invalid message received: ', _msg);
+-            return;
+-          }
+-        });
+-
+-        ws.addEventListener('close', () => {
+-          queue = null;
+-
+-          console.log('Trying to reconnect...');
+-          // Don't spam the server with retries.
+-          window.setTimeout(() => {
 -            connectWs(wsUrl);
-+            connectWs(wsUrl!);
-           }, 300);
-         });
-       };
+-          }, 300);
+-        });
+-      };
++    if (!hashChangeBound) {
++      hashChangeBound = true;
++      window.addEventListener('hashchange', () => {
++        const nextUrl = getOverlayWsUrl();
++        if (nextUrl !== null && nextUrl !== wsUrl)
++          reconnectOverlayWs(nextUrl);
++      });
++    }
+ 
++    wsUrl = getOverlayWsUrl();
++    wsState.wsUrl = wsUrl;
++    if (wsUrl !== null) {
+       connectWs(wsUrl);
+     } else {
+       const waitForApi = function() {
+         if (!window.OverlayPluginApi?.ready) {
+-          window.setTimeout(waitForApi, 300);
++          waitForApiTimer = window.setTimeout(waitForApi, 300);
+           return;
+         }
++        waitForApiTimer = null;
+ 
+         const q = queue ?? [];
+         queue = null;
 diff --git a/cactbot/types/event.d.ts b/cactbot/types/event.d.ts
 index d99c42d18..88af2a448 100644
 --- a/cactbot/types/event.d.ts
