@@ -36,7 +36,7 @@ import { useIndexedDB } from "@/composables/useIndexedDB";
 import { useKeigennRecordFilters } from "@/composables/useKeigennRecordFilters";
 import { useLang } from "@/composables/useLang";
 import { trimColumnarData } from "@/modules/keigennColumnar";
-import { KeigennLogEngine } from "@/modules/keigennLogEngine";
+import { KeigennLogEngine, resolveLocalizedZoneName } from "@/modules/keigennLogEngine";
 import {
   collectDirectoryHandleEntries,
   collectInputFolderEntries,
@@ -339,6 +339,7 @@ function syncActiveEncounterHeader(
   target: Encounter,
 ) {
   target.key = src.key;
+  target.zoneId = src.zoneId;
   target.zoneName = src.zoneName;
   target.duration = src.duration;
   target.timestamp = src.timestamp;
@@ -376,6 +377,7 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   }
   const entry: Encounter = markRaw({
     key: enc.key,
+    zoneId: enc.zoneId,
     zoneName: enc.zoneName,
     duration: enc.duration,
     timestamp: enc.timestamp,
@@ -549,6 +551,7 @@ function toStoredEncounter(encounter: Encounter): Encounter {
   const columnar = raw.columnar ? trimColumnarData(raw.columnar) : undefined;
   return {
     key: raw.key,
+    zoneId: raw.zoneId,
     zoneName: raw.zoneName,
     duration: raw.duration,
     timestamp: raw.timestamp,
@@ -838,7 +841,8 @@ function formatTimestamp(ms: number): string {
 function getEncounterLabel(encounter: Encounter): string {
   if (encounter.key === "init" || encounter.timestamp <= 0) return "";
   const timeText = `[${encounter.duration}] ${formatTimestamp(encounter.timestamp)}`;
-  return encounter.zoneName ? `${encounter.zoneName} - ${timeText}` : timeText;
+  const zoneName = resolveLocalizedZoneName(encounter.zoneId, encounter.zoneName, userOptions.lang);
+  return zoneName ? `${zoneName} - ${timeText}` : timeText;
 }
 
 const hasAnyEncounterData = computed(() =>
@@ -1562,7 +1566,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
             <template v-if="hasAnyEncounterData">
               <el-option
                 v-for="i in data.length"
-                :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneName}`"
+                :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? data[i - 1]!.zoneName}-${userOptions.lang}`"
                 :value="i - 1"
                 :label="getEncounterLabel(data[i - 1]!)"
               />
@@ -1666,7 +1670,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                 >
                   <el-option
                     v-for="i in data.length"
-                    :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneName}`"
+                    :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? data[i - 1]!.zoneName}-${userOptions.lang}`"
                     :value="i - 1"
                     :label="getEncounterLabel(data[i - 1]!)"
                   />

@@ -97,6 +97,7 @@ interface ActiveStatusEntry {
 
 interface ActiveEncounterState {
   key: string;
+  zoneId?: number;
   zoneName: string;
   durationMs: number;
   readonly duration: string;
@@ -263,6 +264,20 @@ function langToCactbotLang(lang: Lang): CLang {
   return "cn";
 }
 
+export function resolveLocalizedZoneName(
+  zoneId: number | undefined,
+  fallback: string,
+  lang: Lang,
+): string {
+  if (!zoneId) return fallback;
+  const zoneInfo = ZoneInfo[zoneId];
+  if (!zoneInfo?.name) return fallback;
+  const cLang = langToCactbotLang(lang);
+  const localized =
+    zoneInfo.name[cLang] ?? zoneInfo.name.cn ?? `${zoneInfo.name.en} / ${zoneInfo.name.ja}`;
+  return localized && localized !== "Unknown" ? localized : fallback;
+}
+
 const rsvKeyPattern = /^_rsv_(\d+)_/;
 
 export class KeigennLogEngine {
@@ -285,6 +300,7 @@ export class KeigennLogEngine {
   private partyEventParty: EnginePlayerSP[] = [];
   private partyEventByIdNum = new Map<number, EnginePlayerSP>();
   private rsvData: Record<number, string> = {};
+  private zoneId: number | undefined;
   private zoneName = "";
   private isPvP = false;
   // 脱战后仍保留最近一场供读取，只有进行中的场次接收战斗记录。
@@ -375,6 +391,7 @@ export class KeigennLogEngine {
     this.partyEventParty = [];
     this.partyEventByIdNum.clear();
     this.rsvData = {};
+    this.zoneId = undefined;
     this.zoneName = "";
     this.isPvP = false;
     this.shieldByIdNum.clear();
@@ -448,7 +465,10 @@ export class KeigennLogEngine {
 
   public syncCombatDataFromOverlay(zone: string | undefined, durationStr: string) {
     if (this.activeCombat) return null;
-    if (zone) this.zoneName = zone;
+    if (zone && zone !== this.zoneName) {
+      this.zoneId = undefined;
+      this.zoneName = zone;
+    }
 
     const parts = durationStr.split(":").map(Number);
     let durationMs = 0;
@@ -477,6 +497,7 @@ export class KeigennLogEngine {
     }
 
     const active = this.encounters[0]!;
+    active.zoneId = this.zoneId;
     active.zoneName = this.zoneName;
     active.timestamp = startTime;
     active.durationMs = durationMs;
@@ -540,6 +561,7 @@ export class KeigennLogEngine {
       const e = this.encounters[i]!;
       out.push({
         key: e.key,
+        zoneId: e.zoneId,
         zoneName: e.zoneName,
         duration: e.duration,
         timestamp: e.timestamp,
@@ -1643,14 +1665,10 @@ export class KeigennLogEngine {
       const n = scanLineFields(text, lineStart, lineEnd, 3);
       if (n <= 3) return;
       const zoneId = parseHexRange(text, fStart[2]!, fEnd[2]!);
-      this.zoneName = text.slice(fStart[3]!, fEnd[3]!);
+      this.zoneId = Number.isFinite(zoneId) && zoneId > 0 ? zoneId : undefined;
+      const rawZoneName = text.slice(fStart[3]!, fEnd[3]!);
+      this.zoneName = resolveLocalizedZoneName(this.zoneId, rawZoneName, this.options.lang);
       const zoneInfo = ZoneInfo[zoneId];
-      if (zoneInfo?.name) {
-        const cLang = langToCactbotLang(this.options.lang);
-        const localized =
-          zoneInfo.name[cLang] ?? zoneInfo.name.cn ?? `${zoneInfo.name.en} / ${zoneInfo.name.ja}`;
-        if (localized && localized !== "Unknown") this.zoneName = localized;
-      }
       this.isPvP = Boolean(zoneInfo && zoneInfo.contentType === ContentType.Pvp);
       this.carryCooldowns.clear();
       this.resetResourceStates();
