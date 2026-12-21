@@ -1157,7 +1157,7 @@ defineExpose({ scrollToBottom });
                     <span class="death-skull">💀</span>
                     <img
                       v-if="slot.jobIconSrc"
-                      class="death-job-icon"
+                      :class="['death-job-icon', `cj${userOptions.iconType}`]"
                       :src="slot.jobIconSrc"
                       :alt="slot.row.job"
                       decoding="async"
@@ -1876,6 +1876,13 @@ defineExpose({ scrollToBottom });
     height: 18px;
     object-fit: contain;
     flex-shrink: 0;
+
+    // cj3 图片自带较大透明留白，按与普通行 .jobIcon 相同的比例补偿尺寸
+    &.cj3 {
+      width: 27px;
+      height: 24px;
+      margin: 0 -4px;
+    }
   }
 
   .death-skull {
