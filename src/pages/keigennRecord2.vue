@@ -1473,7 +1473,16 @@ function handleWrapperContextmenu(e: MouseEvent) {
         :style="{ width: `${sidebarWidth}px` }"
       >
         <div class="sidebar-header">
-          <span class="sidebar-folder-name">{{ folderName }}</span>
+          <div class="sidebar-folder-group">
+            <span class="sidebar-folder-name">{{ folderName }}</span>
+            <button
+              type="button"
+              class="toolbar-btn sidebar-change-folder-btn"
+              @click="pickLogFolder"
+            >
+              {{ $t("keigennRecord.toolbar.changeFolder") }}
+            </button>
+          </div>
           <div class="sidebar-header-actions">
             <button
               v-if="currentDirHandle"
@@ -1625,12 +1634,13 @@ function handleWrapperContextmenu(e: MouseEvent) {
             >
               {{ $t("keigennRecord.toolbar.settings") }}
             </button>
-            <button type="button" class="toolbar-btn toolbar-btn-primary" @click="pickLogFolder">
-              {{
-                hasLocalFolder
-                  ? $t("keigennRecord.toolbar.changeFolder")
-                  : $t("keigennRecord.toolbar.selectFolder")
-              }}
+            <button
+              v-if="!hasLocalFolder"
+              type="button"
+              class="toolbar-btn toolbar-btn-primary"
+              @click="pickLogFolder"
+            >
+              {{ $t("keigennRecord.toolbar.selectFolder") }}
             </button>
           </div>
         </div>
@@ -1961,8 +1971,15 @@ main {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.sidebar-folder-name {
+.sidebar-folder-group {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-folder-name {
   min-width: 0;
   font-size: 12px;
   font-weight: 500;
@@ -1970,6 +1987,12 @@ main {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sidebar-change-folder-btn {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 7px;
 }
 
 .sidebar-header-actions {
