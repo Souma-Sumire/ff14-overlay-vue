@@ -716,6 +716,13 @@ const onlyHiddenDots = computed(() => {
   return d.nonHealActionStrIdxs.length === 1 && d.strings[d.nonHealActionStrIdxs[0]!] === "DoT";
 });
 
+const onlyHiddenHeals = computed(() => {
+  void selectedEncounterVersion.value;
+  const d = selectedColumnar.value;
+  if (showHeals.value || store.debugShowHeals || !d) return false;
+  return d.count > 0 && d.nonHealCount === 0;
+});
+
 const hasAnyFilter = computed(() => {
   return Boolean(
     onlyDeath.value || !userOptions.parseAA || showHeals.value || tableRef.value?.hasColumnFilters,
@@ -731,7 +738,16 @@ function clearTemporaryFilters() {
 function clearAllFilters() {
   clearTemporaryFilters();
   userOptions.parseAA = true;
-  if (onlyHiddenDots.value) userOptions.parseDoT = true;
+}
+
+function handleEmptyAction() {
+  if (hasAnyFilter.value) {
+    clearAllFilters();
+  } else if (onlyHiddenDots.value) {
+    userOptions.parseDoT = true;
+  } else if (onlyHiddenHeals.value) {
+    showHeals.value = true;
+  }
 }
 
 async function clearAllEncounters() {
@@ -1106,14 +1122,17 @@ function handleWrapperContextmenu(e: MouseEvent) {
               <div class="browser-empty-guide">
                 <p class="empty-tip">{{ $t("keigennRecord.landing.emptyFiltered") }}</p>
                 <button
+                  v-if="hasAnyFilter || onlyHiddenDots || onlyHiddenHeals"
                   type="button"
                   class="toolbar-btn toolbar-btn-reset"
-                  @click="clearAllFilters"
+                  @click="handleEmptyAction"
                 >
                   {{
-                    onlyHiddenDots && !hasAnyFilter
-                      ? $t("keigennRecord.settings.parseDoT")
-                      : $t("keigennRecord.toolbar.clearFilters")
+                    hasAnyFilter
+                      ? $t("keigennRecord.toolbar.clearFilters")
+                      : onlyHiddenDots
+                        ? $t("keigennRecord.settings.parseDoT")
+                        : $t("keigennRecord.toolbar.showHeals")
                   }}
                 </button>
               </div>

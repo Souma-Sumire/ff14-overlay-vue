@@ -223,6 +223,9 @@ describe("21 伤害效果槽", () => {
 });
 
 describe("战斗内的 AA 与 DoT 入库并打标", () => {
+  const tick = (t: number, type: "DoT" | "HoT") =>
+    `24|${ts(t)}|${PLAYER}|${NAME}|${type}|0|3E8|50000|100000|0|0|hash`;
+
   it("技能名称包含攻击字样时不误标为平 A", () => {
     const engine = makeEngine();
     engine.processLine(hit(2000, "00004010", undefined, "4FB4", "攻击：高功率激光"));
@@ -238,23 +241,40 @@ describe("战斗内的 AA 与 DoT 入库并打标", () => {
   it("战斗前后的持续伤害和治疗不产生空场次，也不追加到已结束的场次", () => {
     const engine = new KeigennLogEngine([], { actionCN: true, lang: "zhCn" });
     engine.setPrimaryPlayerFromOverlay(0x10000001);
-    const tick = (t: number, type: string) =>
-      `24|${ts(t)}|${PLAYER}|${NAME}|${type}|0|3E8|50000|100000|0|0|hash`;
     engine.processText(
-      [
-        tick(500, "DoT"),
-        tick(600, "HoT"),
-        `260|${ts(1000)}|1|1|hash`,
-        tick(1500, "DoT"),
-        tick(1600, "HoT"),
-        `260|${ts(2000)}|0|0|hash`,
-        tick(2500, "DoT"),
-        tick(2600, "HoT"),
-      ].join("\n"),
+      [tick(500, "DoT"), tick(600, "HoT"), `260|${ts(1000)}|1|1|hash`, tick(2200, "DoT")].join(
+        "\n",
+      ),
     );
     expect(engine.getActiveEncountersAsEncounters(true)).toMatchObject([
-      { rowCount: 2, columnar: { dotCount: 1, nonHealCount: 1 } },
+      { rowCount: 1, duration: "00:01", columnar: { dotCount: 1, nonHealCount: 1 } },
     ]);
+    engine.processText(
+      [tick(2400, "HoT"), `260|${ts(3000)}|0|0|hash`, tick(3500, "DoT"), tick(3600, "HoT")].join(
+        "\n",
+      ),
+    );
+    expect(engine.getActiveEncountersAsEncounters(true)).toMatchObject([
+      { rowCount: 2, duration: "00:02", columnar: { dotCount: 1, nonHealCount: 1 } },
+    ]);
+  });
+
+  it("乱序或无效的时间戳不回退场次时长，下一场独立计时", () => {
+    const engine = makeEngine();
+    engine.processLine(hit(11000, "00004013"));
+    engine.processLine(tick(5000, "DoT"));
+    expect(engine.getActiveEncounter().duration).toBe("00:10");
+    engine.processLine(tick(6000, "HoT").replace(ts(6000), "invalid"));
+    expect(engine.getActiveEncounter().duration).toBe("00:10");
+
+    engine.processLine(tick(13000, "HoT"));
+    engine.processLine(hit(9000, "00004014"));
+    engine.processLine(`260|${ts(12000)}|0|0|hash`);
+    expect(engine.getActiveEncounter().duration).toBe("00:12");
+
+    engine.processLine(`260|${ts(15000)}|1|1|hash`);
+    engine.processLine(tick(16000, "DoT"));
+    expect(engine.getActiveEncounter().duration).toBe("00:01");
   });
 
   it("平 A、unknown_ 技能与 DoT 行均保留入库，且正确设置 ROW_FLAG_AA / ROW_FLAG_DOT / dotCount", () => {

@@ -100,6 +100,7 @@ export function parseTimeText(value: string): number | null {
 }
 
 export function formatTimeMs(ms: number) {
+  if (!Number.isFinite(ms)) return "--:--";
   const safeMs = Math.max(ms, 0);
   return formatTime(safeMs / 1000);
 }

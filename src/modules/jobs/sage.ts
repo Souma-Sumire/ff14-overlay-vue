@@ -17,10 +17,9 @@ export class SageTracker extends BaseTracker {
   private lastGenTime: Record<string, number> = {};
 
   protected cleanupRedundantPlayers() {
-    for (const id in this.stacks) {
-      if (!this.playerIds.has(id)) {
-        delete this.stacks[id];
-        delete this.lastGenTime[id];
+    for (const state of [this.stacks, this.lastGenTime]) {
+      for (const id in state) {
+        if (!this.playerIds.has(id)) delete state[id];
       }
     }
   }

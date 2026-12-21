@@ -98,7 +98,8 @@ interface ActiveStatusEntry {
 interface ActiveEncounterState {
   key: string;
   zoneName: string;
-  duration: string;
+  durationMs: number;
+  readonly duration: string;
   timestamp: number;
   builder: ColumnarTableBuilder;
   skillHistory: EncounterSkillHistory;
@@ -457,7 +458,11 @@ export class KeigennLogEngine {
     }
 
     const startTime = Date.now() - durationMs;
-    const key = String(startTime);
+    return this.startCombat(String(startTime), startTime, durationMs);
+  }
+
+  private startCombat(key: string, startTime: number, durationMs = 0) {
+    if (!Number.isFinite(startTime) || startTime <= 0 || durationMs < 0) return null;
     const cur = this.encounters[0]!;
     let created = false;
     if (cur.builder.data.count !== 0) {
@@ -473,6 +478,7 @@ export class KeigennLogEngine {
     const active = this.encounters[0]!;
     active.zoneName = this.zoneName;
     active.timestamp = startTime;
+    active.durationMs = durationMs;
     active.key = key;
     active.builder.data.combatStartMs = startTime;
     active.builder.data.povId = this.povId;
@@ -598,7 +604,10 @@ export class KeigennLogEngine {
     return {
       key,
       zoneName: "",
-      duration: "00:00",
+      durationMs: 0,
+      get duration() {
+        return formatTimeMs(this.durationMs);
+      },
       timestamp,
       builder: new ColumnarTableBuilder(timestamp > 0 ? timestamp : 0, this.povId),
       skillHistory: this.createSkillHistorySeed(),
@@ -870,10 +879,15 @@ export class KeigennLogEngine {
     }
   }
 
+  private advanceDuration(enc: ActiveEncounterState, timestamp: number) {
+    const elapsed = timestamp - enc.timestamp;
+    if (Number.isFinite(elapsed) && elapsed > enc.durationMs) enc.durationMs = elapsed;
+  }
+
   private stopCombat(timestamp: number) {
     if (this.combatTimeStamp === 0) return;
     const active = this.encounters[0]!;
-    active.duration = formatTimeMs(timestamp - this.combatTimeStamp);
+    this.advanceDuration(active, timestamp);
     this.combatTimeStamp = 0;
     this.statusFriendly.clear();
     this.statusEnemy.clear();
@@ -1458,7 +1472,7 @@ export class KeigennLogEngine {
         }
       }
 
-      enc.duration = formatTimeMs(timestamp - this.combatTimeStamp);
+      this.advanceDuration(enc, timestamp);
       this.onRowAppended?.(enc);
       return;
     }
@@ -1525,6 +1539,7 @@ export class KeigennLogEngine {
         0,
         -1,
       );
+      this.advanceDuration(enc, timestamp);
       this.onRowAppended?.(enc);
       return;
     }
@@ -1586,6 +1601,7 @@ export class KeigennLogEngine {
         enc.skillHistory.cooldownEvents.length,
         enc.skillHistory.resourceSnapshots.length - 1,
       );
+      this.advanceDuration(enc, timestamp);
       this.onRowAppended?.(enc);
       return;
     }
@@ -1604,26 +1620,7 @@ export class KeigennLogEngine {
 
       if (inACT || inGame) {
         if (this.combatTimeStamp > 0) return;
-        const key = text.slice(fStart[1]!, fEnd[1]!);
-        const cur = this.encounters[0]!;
-        let created = false;
-        if (cur.builder.data.count !== 0) {
-          const next = this.createEmptyActiveEncounter(key, timestamp);
-          this.encounters.unshift(next);
-          created = true;
-        } else {
-          cur.skillHistory = this.createSkillHistorySeed();
-          this.currentRosterIdx = -1;
-          this.lastCapturedResVersion = -1;
-        }
-        const active = this.encounters[0]!;
-        this.combatTimeStamp = timestamp;
-        active.zoneName = this.zoneName;
-        active.timestamp = timestamp;
-        active.key = key;
-        active.builder.data.combatStartMs = timestamp;
-        active.builder.data.povId = this.povId;
-        if (created) this.onEncounterCreated?.(active);
+        this.startCombat(text.slice(fStart[1]!, fEnd[1]!), timestamp);
         return;
       }
       this.stopCombat(timestamp);
