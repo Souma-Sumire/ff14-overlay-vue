@@ -13,8 +13,8 @@ const BOSS = "40001234";
 const PLAYER = "10000001";
 const NAME = "Tank One";
 
-/** 21 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000 */
-function hit(t: number, seq: string): string {
+/** 21 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000；leadFlag 给出时伤害放在第二效果槽 */
+function hit(t: number, seq: string, leadFlag?: string): string {
   const f: string[] = Array.from({ length: 48 }, () => "0");
   f[0] = "21";
   f[1] = ts(t);
@@ -24,8 +24,14 @@ function hit(t: number, seq: string): string {
   f[5] = "Big Hit";
   f[6] = PLAYER;
   f[7] = NAME;
-  f[8] = "550003";
-  f[9] = "186A00000";
+  if (leadFlag) {
+    f[8] = leadFlag;
+    f[10] = "550003";
+    f[11] = "186A00000";
+  } else {
+    f[8] = "550003";
+    f[9] = "186A00000";
+  }
   f[24] = "50000";
   f[25] = "100000";
   f[44] = seq;
@@ -74,5 +80,17 @@ describe("37 结算血量回填", () => {
     const data = engine.getActiveEncounter().builder.data;
     expect(data.count).toBe(1);
     expect(data.settledHps[0]).toBe(-1);
+  });
+});
+
+describe("21 伤害效果槽", () => {
+  it("第一槽是带高位标志的 0x0E 前置效果时，读取第二槽的伤害", () => {
+    for (const lead of ["E", "E80E"]) {
+      const engine = makeEngine();
+      engine.processLine(hit(2000, "00003000", lead));
+      const data = engine.getActiveEncounter().builder.data;
+      expect.soft(data.count, lead).toBe(1);
+      expect.soft(data.amounts[0], lead).toBe(100000);
+    }
   });
 });

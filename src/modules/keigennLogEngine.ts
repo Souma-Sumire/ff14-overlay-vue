@@ -1676,7 +1676,8 @@ export class KeigennLogEngine {
           if (shifted >= 0) flagInt = shifted;
         }
       }
-      if (flagInt === 0xa10 || flagInt === 0xe) {
+      // 0x0E 是前置状态效果，标志高位可非零。第二组才可能是伤害（如 E80E 后的 750003）。
+      if (flagInt === 0xa10 || (flagInt & 0xff) === 0x0e) {
         if (fullCount <= 13) fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 13);
         flagFieldIdx += 2;
         if (flagFieldIdx + 1 < fullCount) {
