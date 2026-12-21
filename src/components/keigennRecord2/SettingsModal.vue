@@ -13,7 +13,7 @@ import SettingsRange from "@/components/keigennRecord2/SettingsRange.vue";
 import SkillCooldownView from "@/components/keigennRecord2/SkillCooldownView.vue";
 import SkillSortPanel from "@/components/keigennRecord2/SkillSortPanel.vue";
 import { useLang } from "@/composables/useLang";
-import { buildActUrl, useKeigennRecord2Store } from "@/store/keigennRecord2";
+import { buildActUrl, getSkillIconSize, useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
 import {
   getAmountDetailPreview,
@@ -33,8 +33,18 @@ const { t, locale } = useLang();
 const store = useKeigennRecord2Store();
 const userOptions = store.userOptions;
 const settingsView = ref<"main" | "skill-sort">("main");
-// ACT CEF 实时缩放会重排整张表，拖动结束后再应用。
-const deferOverlayScale = Boolean(window.OverlayPluginApi);
+const isActOverlay = Boolean(window.OverlayPluginApi);
+const overlayScrollListeners = isActOverlay ? { wheel: handleOverlayWheel } : {};
+
+function handleOverlayWheel(event: WheelEvent) {
+  if (event.ctrlKey || event.shiftKey || !event.deltaY || !event.cancelable) return;
+
+  // CEF 的原生滚动有时锁在已到边界的位置，仍收到滚轮时直接滚动设置正文。
+  const body = event.currentTarget as HTMLElement;
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? body.clientHeight : 1;
+  event.preventDefault();
+  body.scrollTop += event.deltaY * unit;
+}
 
 const LANG_OPTIONS: { value: Lang; label: string }[] = [
   { value: "zhCn", label: "简体中文" },
@@ -94,18 +104,12 @@ const SKILL_LAYOUT_OPTIONS: { value: SkillLayoutOption; labelKey: string }[] = [
   { value: "flat", labelKey: "keigennRecord.settings.skillLayoutFlat" },
 ];
 
-type SkillIconSizeKey = "skillIconSizeMatrix" | "skillIconSizeGroup" | "skillIconSizeFlat";
+type SkillIconSizeKey = "skillIconSizeGroup" | "skillIconSizeFlat";
 
 const SKILL_ICON_SIZE_META: Record<
-  SkillLayoutOption,
+  Exclude<SkillLayoutOption, "matrix">,
   { key: SkillIconSizeKey; labelKey: string; min: number; max: number }
 > = {
-  matrix: {
-    key: "skillIconSizeMatrix",
-    labelKey: "keigennRecord.settings.skillIconSizeMatrix",
-    min: 16,
-    max: 32,
-  },
   group: {
     key: "skillIconSizeGroup",
     labelKey: "keigennRecord.settings.skillIconSizeGroup",
@@ -120,8 +124,8 @@ const SKILL_ICON_SIZE_META: Record<
   },
 };
 
-const activeIconSizeMeta = computed(
-  () => SKILL_ICON_SIZE_META[userOptions.skillLayout] ?? SKILL_ICON_SIZE_META.matrix,
+const activeIconSizeMeta = computed(() =>
+  userOptions.skillLayout === "matrix" ? undefined : SKILL_ICON_SIZE_META[userOptions.skillLayout],
 );
 
 type MatrixColKey = "skillColsMatrixParty" | "skillColsMatrixOther" | "skillColsMatrixSelf";
@@ -204,11 +208,7 @@ const settingsPreviewScaleStyle = computed(() => {
       Number.isFinite(userOptions.skillPopoverScale) && userOptions.skillPopoverScale > 0
         ? userOptions.skillPopoverScale
         : 1;
-    const meta = SKILL_ICON_SIZE_META[layout] ?? SKILL_ICON_SIZE_META.matrix;
-    const rawIconSize = userOptions[meta.key];
-    const fallbackIconSize = layout === "matrix" ? 24 : 26;
-    const iconSize =
-      Number.isFinite(rawIconSize) && rawIconSize > 0 ? rawIconSize : fallbackIconSize;
+    const iconSize = getSkillIconSize(userOptions, layout);
     return {
       "--preview-scale": String(baseScale * extraScale),
       "--skill-icon-size": `${iconSize}px`,
@@ -426,7 +426,7 @@ onUnmounted(() => {
       :class="{ 'is-sort-view': settingsView === 'skill-sort' }"
     >
       <template v-if="settingsView === 'main'">
-        <div class="settings-body">
+        <div class="settings-body" v-on="overlayScrollListeners">
           <div class="setting-row setting-wrap-row">
             <SettingLabel :label="$t('keigennRecord.settings.lang')" :reset-keys="['lang']" />
             <div class="icon-type-group">
@@ -447,7 +447,7 @@ onUnmounted(() => {
             <SettingsRange
               option-key="scale"
               :label="$t('keigennRecord.settings.scale')"
-              :commit-on-change="deferOverlayScale"
+              :commit-on-change="isActOverlay"
               :min="0.6"
               :max="2"
               :step="0.05"
@@ -785,7 +785,7 @@ onUnmounted(() => {
             />
             <input v-model="userOptions.singleInBoth" type="checkbox" />
           </div>
-          <div class="setting-row">
+          <div v-if="activeIconSizeMeta" class="setting-row">
             <SettingLabel
               :label="$t(activeIconSizeMeta.labelKey)"
               :reset-keys="[activeIconSizeMeta.key]"

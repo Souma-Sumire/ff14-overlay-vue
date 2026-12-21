@@ -19,7 +19,6 @@ export interface KeigennUserOptions {
   minimizeStyle: "text" | "icon";
   skillLayout: "matrix" | "group" | "flat";
   singleInBoth: boolean;
-  skillIconSizeMatrix: number;
   skillIconSizeGroup: number;
   skillIconSizeFlat: number;
   skillColsMatrixParty: number;
@@ -53,7 +52,6 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   minimizeStyle: "icon", // 缩小样式：图标+文字 | 单图标
   skillLayout: "matrix", // 冷却弹窗布局：成员矩阵 | 分类分组 | 平铺排序
   singleInBoth: false, // 是否将 single 技能同时显示在自和单
-  skillIconSizeMatrix: 24, // 成员矩阵冷却图标大小（px）
   skillIconSizeGroup: 26, // 分类分组冷却图标大小（px）
   skillIconSizeFlat: 26, // 平铺排序冷却图标大小（px）
   skillColsMatrixParty: 4, // 矩阵团列每行最大技能数
@@ -74,6 +72,13 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   anonymous: false, // 匿名模式（玩家名替换为职业名）
   lang: "zhCn", // 界面语言
 };
+
+export function getSkillIconSize(options: KeigennUserOptions, layout = options.skillLayout) {
+  if (layout === "matrix") return 24;
+  const key = layout === "group" ? "skillIconSizeGroup" : "skillIconSizeFlat";
+  const size = options[key];
+  return Number.isFinite(size) && size > 0 ? size : DEFAULT_USER_OPTIONS[key];
+}
 
 function createDefaultUserOptions(): KeigennUserOptions {
   return {
@@ -220,12 +225,6 @@ function normalizeUserOptions(options: KeigennUserOptions): KeigennUserOptions {
   ) {
     options.skillLayout = DEFAULT_USER_OPTIONS.skillLayout;
   }
-  options.skillIconSizeMatrix = clampIntOption(
-    options.skillIconSizeMatrix,
-    DEFAULT_USER_OPTIONS.skillIconSizeMatrix,
-    16,
-    32,
-  );
   options.skillIconSizeGroup = clampIntOption(
     options.skillIconSizeGroup,
     DEFAULT_USER_OPTIONS.skillIconSizeGroup,
@@ -334,7 +333,8 @@ function getHashParts() {
 
 function applyUrlOptionsTo(target: KeigennUserOptions): boolean {
   const { path, params } = getHashParts();
-  let updated = false;
+  let updated = params.has("skillIconSizeMatrix");
+  params.delete("skillIconSizeMatrix");
 
   for (const key of USER_OPTION_KEYS) {
     if (!params.has(key)) continue;

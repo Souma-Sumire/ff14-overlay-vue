@@ -414,7 +414,6 @@
       "skillLayoutGroup": "Group",
       "skillLayoutFlat": "Flat",
       "singleInBoth": "Show single-target skills in both \"Self\" and \"Single\"",
-      "skillIconSizeMatrix": "Matrix Icon Size",
       "skillIconSizeGroup": "Group Icon Size",
       "skillIconSizeFlat": "Flat Icon Size",
       "skillColsMatrix": "Matrix Col Max",

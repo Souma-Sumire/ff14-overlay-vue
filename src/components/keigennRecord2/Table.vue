@@ -31,7 +31,7 @@ import {
   ROW_FLAG_PVP,
   unpackRowFlags,
 } from "@/modules/keigennColumnar";
-import { useKeigennRecord2Store } from "@/store/keigennRecord2";
+import { getSkillIconSize, useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
 import type { DeathTemplateParam, KeigennColumnKey } from "@/utils/keigennRecord2";
 import {
@@ -1195,14 +1195,7 @@ const popoverScaleStyle = computed(() => {
         ? userOptions.deathRecapPopoverScale
         : 1;
   }
-  const iconSizeMap = {
-    matrix: userOptions.skillIconSizeMatrix,
-    group: userOptions.skillIconSizeGroup,
-    flat: userOptions.skillIconSizeFlat,
-  };
-  const rawIconSize = iconSizeMap[userOptions.skillLayout] ?? 24;
-  const fallbackIconSize = userOptions.skillLayout === "matrix" ? 24 : 26;
-  const iconSize = Number.isFinite(rawIconSize) && rawIconSize > 0 ? rawIconSize : fallbackIconSize;
+  const iconSize = getSkillIconSize(userOptions);
   return {
     "--popover-scale": String(baseScale * extraScale),
     "--skill-icon-size": `${iconSize}px`,
