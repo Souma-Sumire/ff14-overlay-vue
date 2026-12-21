@@ -13,6 +13,8 @@ import { statusData } from "@/resources/logic/status";
 import { ZoneInfo } from "@/resources/zoneInfo";
 import { compareSame, getCompareSameSourceIds } from "@/utils/compareSaveAction";
 import { formatTimeMs } from "@/utils/time";
+import type { WipeTailEvidence } from "./wipeEvidence";
+import { WIPE_THRESHOLDS } from "./wipeEvidence";
 import ContentType from "../../cactbot/resources/content_type";
 import {
   ColumnarTableBuilder,
@@ -30,6 +32,7 @@ import {
   ROW_FLAG_DOT,
   ROW_FLAG_HEAL,
   ROW_FLAG_PVP,
+  TERRAIN_DEATH_ACTION_CN,
   STATUS_FLAG_FRIENDLY,
   STATUS_FLAG_POV,
   STATUS_FLAG_PVP_STACKED,
@@ -101,7 +104,7 @@ interface ActiveStatusEntry {
   perfDarkness: number;
 }
 
-interface ActiveEncounterState {
+export interface ActiveEncounterState {
   key: string;
   zoneName: string;
   duration: string;
@@ -126,6 +129,56 @@ interface PendingSeqRow {
 const PENDING_SEQ_ROWS_MAX = 256;
 
 const rawActionChinese = actionChineseRaw as unknown as Record<string, string>;
+
+/** 33 ActorControl 中与团灭摘要相关的指令 */
+export const ACTOR_CONTROL_WIPE_FADE_IN = 0x4000000f;
+export const ACTOR_CONTROL_WIPE_LEGACY = 0x40000010;
+export const ACTOR_CONTROL_VICTORY = 0x40000003;
+export const ACTOR_CONTROL_VICTORY_VARIANT = 0x40000002;
+
+/** 尾部证据：最多保留的条目数与日志时间窗口 */
+const WIPE_TAIL_MAX_ITEMS = 256;
+const WIPE_RECENT_SEQ_ROWS = 512;
+
+/**
+ * 实时引擎发出的团灭相关事件。只有构造时传入 onWipe 的实例会发出，
+ * 且 processText（导入路径）期间一律静默。
+ */
+export type WipeEngineEvent =
+  | {
+      /** candidate 只启动收集窗口，分析时仍须确认近期死亡。 */
+      kind: "wipe" | "candidate";
+      /** 33 指令（0x4000000F / 0x40000010） */
+      command: number;
+      /** 信号行的日志时间（ms） */
+      logTime: number;
+      /** 收到信号时绑定的场次，定时器触发时不要重新读取“当前场次” */
+      encounter: ActiveEncounterState;
+      encounterKey: string;
+      zoneName: string;
+      /** 信号前 maxLastDeathToWipeMs 内的可信队员死亡数 */
+      recentDeaths: number;
+      /** 战斗结束 / 信号后仍在收集的尾部证据（同一对象会继续被追加，直到窗口关闭） */
+      tail: WipeTailEvidence;
+    }
+  | { kind: "tail-update"; encounterKey: string }
+  | { kind: "victory"; command: number; logTime: number; encounterKey: string }
+  | { kind: "cancel"; reason: "zone-change" | "reset" | "combat-start" };
+
+interface WipeTailState {
+  enc: ActiveEncounterState;
+  tail: WipeTailEvidence;
+  signalAt?: number;
+  /** `${targetIdNum}:${seqNum}` → rowIdx，仅属于 enc 的未结算行 */
+  seqIndex: Map<string, number>;
+  /** 日志时间上限，超过后丢弃新证据 */
+  deadline: number;
+}
+
+/** 尾部证据索引的键；只在团灭收集窗口内使用，热路径用 pendingSeqRows 的两层数值键 */
+function seqRowKey(targetIdNum: number, seqNum: number): string {
+  return `${targetIdNum}:${seqNum}`;
+}
 
 const keigennStaticMap = new Map<number, KeigennStaticEntry>();
 const trackedEffectIdSet = new Set<number>();
@@ -517,6 +570,19 @@ export class KeigennLogEngine {
   private onEncounterFinished?: (enc: ActiveEncounterState) => void;
   private onRowAppended?: (enc: ActiveEncounterState) => void;
   private onRowUpdated?: (enc: ActiveEncounterState) => void;
+  private onWipe?: (ev: WipeEngineEvent) => void;
+
+  // 团灭摘要：动态开关、导入期间静默、刚结束场次、尾部证据与本小队成员快照
+  private wipeTrackingEnabled = true;
+  private wipeSilent = 0;
+  private livePull = false;
+  private wipePartyIdNumSet = new Set<number>();
+  private wipePartyIdStrSet = new Set<string>();
+  private lastEnded: { enc: ActiveEncounterState; zoneName: string; endedAt: number } | null = null;
+  private wipeTail: WipeTailState | null = null;
+  private recentRowSeqEnc: ActiveEncounterState | null = null;
+  private recentRowSeq = new Map<number, string>();
+  private partyPositiveHpAt = new Map<number, number>();
 
   constructor(
     trackedSkills: TrackedSkillMeta[],
@@ -526,6 +592,8 @@ export class KeigennLogEngine {
       onEncounterFinished?: (enc: ActiveEncounterState) => void;
       onRowAppended?: (enc: ActiveEncounterState) => void;
       onRowUpdated?: (enc: ActiveEncounterState) => void;
+      /** 仅实时引擎传入；导入 Worker / 本地导入引擎不应传入 */
+      onWipe?: (ev: WipeEngineEvent) => void;
     },
   ) {
     this.options = { ...options };
@@ -533,6 +601,7 @@ export class KeigennLogEngine {
     this.onEncounterFinished = callbacks?.onEncounterFinished;
     this.onRowAppended = callbacks?.onRowAppended;
     this.onRowUpdated = callbacks?.onRowUpdated;
+    this.onWipe = callbacks?.onWipe;
 
     const trackedDecIds = new Set<number>();
     for (let i = 0; i < trackedSkills.length; i++) {
@@ -584,6 +653,8 @@ export class KeigennLogEngine {
     this.clearResourceTrackers();
     this.invalidateJobCache();
     this.encounters = [this.createEmptyActiveEncounter("init", -1)];
+    this.closeWipeTail();
+    this.emitWipe({ kind: "cancel", reason: "reset" });
   }
 
   public importPersistentState(state: Partial<EnginePersistentState>) {
@@ -646,6 +717,7 @@ export class KeigennLogEngine {
 
   public syncCombatDataFromOverlay(zone: string | undefined, durationStr: string) {
     if (this.combatTimeStamp > 0) return null;
+    this.beginWipeTracking();
     if (zone) this.zoneName = zone;
 
     const parts = durationStr.split(":").map(Number);
@@ -763,17 +835,157 @@ export class KeigennLogEngine {
   public processText(text: string) {
     const len = text.length;
     let pos = 0;
-    while (pos < len) {
-      let end = text.indexOf("\n", pos);
-      if (end === -1) end = len;
-      const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-      const typeCode = matchHandledTypeCode(text, pos, lineEnd);
-      if (typeCode !== -1) {
-        this.processLineRange(text, pos, lineEnd, typeCode);
+    // 导入 / 批量回放路径：不得触发团灭摘要或 TTS
+    if (this.wipeTail) this.emitWipe({ kind: "cancel", reason: "reset" });
+    this.closeWipeTail();
+    this.wipeSilent++;
+    try {
+      while (pos < len) {
+        let end = text.indexOf("\n", pos);
+        if (end === -1) end = len;
+        const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
+        const typeCode = matchHandledTypeCode(text, pos, lineEnd);
+        if (typeCode !== -1) {
+          this.processLineRange(text, pos, lineEnd, typeCode);
+        }
+        pos = end + 1;
       }
-      pos = end + 1;
+    } finally {
+      this.wipeSilent--;
     }
   }
+
+  // #region 团灭摘要：信号绑定与尾部证据
+
+  /** 动态开关团灭追踪：关闭时释放尾部缓存，避免实时解析热路径承担额外开销 */
+  public setWipeTrackingEnabled(enabled: boolean) {
+    if (this.wipeTrackingEnabled === enabled) return;
+    this.wipeTrackingEnabled = enabled;
+    if (!enabled) this.closeWipeTail();
+  }
+
+  private emitWipe(ev: WipeEngineEvent) {
+    if (!this.onWipe || !this.wipeTrackingEnabled || this.wipeSilent > 0) return;
+    this.onWipe(ev);
+  }
+
+  private closeWipeTail() {
+    this.wipeTail = null;
+    this.lastEnded = null;
+    this.recentRowSeqEnc = null;
+    this.recentRowSeq.clear();
+    this.partyPositiveHpAt.clear();
+    this.livePull = false;
+  }
+
+  private beginWipeTracking() {
+    const cancel = !!(this.wipeTail || this.lastEnded);
+    this.closeWipeTail();
+    this.livePull = !!this.onWipe && this.wipeTrackingEnabled && this.wipeSilent === 0;
+    if (cancel) this.emitWipe({ kind: "cancel", reason: "combat-start" });
+  }
+
+  /** 信号或战斗结束时，为刚结束 / 正在结束的场次开启有界的尾部证据窗口 */
+  private openWipeTail(enc: ActiveEncounterState, logTime: number): WipeTailState {
+    const deadline = logTime + WIPE_THRESHOLDS.tailEvidenceMs;
+    const cur = this.wipeTail;
+    if (cur && cur.enc === enc) {
+      // 重置或脱战以后的回满血不能作为战斗中复活的证据。
+      cur.tail.revivalCutoff = Math.min(cur.tail.revivalCutoff ?? logTime, logTime);
+      this.adoptPendingSeqRows(cur);
+      return cur;
+    }
+    const tail: WipeTailEvidence = {
+      encounterKey: enc.key,
+      revivalCutoff: logTime,
+      deaths: [],
+      settledHpByRow: new Map(),
+      sequenceByRow: new Map(),
+      positiveHp: [],
+      partyMemberIds: this.wipePartyIdStrSet.size > 0 ? new Set(this.wipePartyIdStrSet) : undefined,
+    };
+    if (this.recentRowSeqEnc === enc) {
+      for (const [rowIdx, seq] of this.recentRowSeq) tail.sequenceByRow.set(rowIdx, seq);
+    }
+    for (const [idNum, ts] of this.partyPositiveHpAt) {
+      const actorId = this.partyIdStrByNum.get(idNum);
+      if (actorId && (this.wipePartyIdNumSet.size === 0 || this.wipePartyIdNumSet.has(idNum))) {
+        tail.positiveHp.push({ actorId, timestamp: ts });
+      }
+    }
+    const state: WipeTailState = { enc, tail, seqIndex: new Map(), deadline };
+    this.adoptPendingSeqRows(state);
+    this.wipeTail = state;
+    return state;
+  }
+
+  /** 把即将被清空的 pendingSeqRows 中属于该场次的条目转入尾部索引 */
+  private adoptPendingSeqRows(state: WipeTailState) {
+    for (const [seqNum, byTarget] of this.pendingSeqRows) {
+      for (const [targetIdNum, entry] of byTarget) {
+        if (entry.enc !== state.enc) continue;
+        if (state.seqIndex.size >= WIPE_TAIL_MAX_ITEMS) return;
+        state.seqIndex.set(seqRowKey(targetIdNum, seqNum), entry.rowIdx);
+      }
+    }
+  }
+
+  private wipeTailAccepts(logTime: number): WipeTailState | null {
+    const t = this.wipeTail;
+    if (!t) return null;
+    if (!(logTime >= t.enc.timestamp) || logTime > t.deadline) return null;
+    return t;
+  }
+
+  /** 统计场次中 [from, to] 内的可信队员死亡（表内死亡行 + 尾部死亡，排除 24 人联盟其他小队） */
+  private countRecentPartyDeaths(enc: ActiveEncounterState, from: number, to: number): number {
+    const data = enc.builder.data;
+    const filterParty = this.wipePartyIdStrSet.size > 0;
+    let n = 0;
+    for (let i = data.deathCount - 1; i >= 0; i--) {
+      const rowIdx = data.deathIndices[i]!;
+      const ts = data.timestamps[rowIdx]!;
+      if (ts >= from && ts <= to) {
+        if (filterParty) {
+          const actorIdx = data.actorIdxs[rowIdx]!;
+          const actorId = data.actors[actorIdx]?.id;
+          if (!actorId || !this.wipePartyIdStrSet.has(actorId)) continue;
+        }
+        n++;
+      }
+    }
+    const t = this.wipeTail;
+    if (t && t.enc === enc) {
+      for (const d of t.tail.deaths) {
+        if (d.timestamp >= from && d.timestamp <= to) {
+          if (!filterParty || this.wipePartyIdStrSet.has(d.actorId)) n++;
+        }
+      }
+    }
+    return n;
+  }
+
+  /** 解析 33 信号应归属的场次：同区域正在进行的场次，或被 260 刚结束、尚未开下一把的场次 */
+  private resolveWipeTarget(logTime: number): ActiveEncounterState | null {
+    const cur = this.encounters[0];
+    if (!this.livePull || this.isPvP || !cur || cur.key === "init" || logTime < cur.timestamp)
+      return null;
+    if (this.combatTimeStamp > 0) {
+      return cur.zoneName === this.zoneName ? cur : null;
+    }
+    const le = this.lastEnded;
+    if (
+      le &&
+      le.enc === cur &&
+      le.zoneName === this.zoneName &&
+      logTime - le.endedAt <= WIPE_THRESHOLDS.maxLastDeathToWipeMs &&
+      le.endedAt - logTime <= WIPE_THRESHOLDS.tailEvidenceMs
+    )
+      return cur;
+    return null;
+  }
+
+  // #endregion
 
   private createSkillHistorySeed(): EncounterSkillHistory {
     const cooldownEvents: EncounterSkillHistory["cooldownEvents"] = [];
@@ -919,9 +1131,13 @@ export class KeigennLogEngine {
 
     this.partyIdNumSet.clear();
     this.partyIdStrByNum.clear();
+    this.wipePartyIdNumSet.clear();
+    this.wipePartyIdStrSet.clear();
     if (this.povIdNum >= 0) {
       this.partyIdNumSet.add(this.povIdNum);
       this.partyIdStrByNum.set(this.povIdNum, this.povId);
+      this.wipePartyIdNumSet.add(this.povIdNum);
+      this.wipePartyIdStrSet.add(this.povId);
     }
     for (let i = 0; i < this.partyLogList.length; i++) {
       const id = this.partyLogList[i]!;
@@ -929,6 +1145,8 @@ export class KeigennLogEngine {
       if (num >= 0) {
         this.partyIdNumSet.add(num);
         this.partyIdStrByNum.set(num, id);
+        this.wipePartyIdNumSet.add(num);
+        this.wipePartyIdStrSet.add(id);
       }
     }
     for (let i = 0; i < this.partyEventParty.length; i++) {
@@ -937,6 +1155,13 @@ export class KeigennLogEngine {
       if (num >= 0) {
         this.partyIdNumSet.add(num);
         this.partyIdStrByNum.set(num, p.id);
+        if (p.inParty === false && num !== this.povIdNum) {
+          this.wipePartyIdNumSet.delete(num);
+          this.wipePartyIdStrSet.delete(p.id);
+        } else {
+          this.wipePartyIdNumSet.add(num);
+          this.wipePartyIdStrSet.add(p.id);
+        }
       }
     }
 
@@ -1208,6 +1433,11 @@ export class KeigennLogEngine {
     const active = this.encounters[0]!;
     active.duration = formatTimeMs(timestamp - this.combatTimeStamp);
     this.combatTimeStamp = 0;
+    if (this.livePull) {
+      // 260 先于 33 的顺序：先保留刚结束场次的尾部证据（清空 pendingSeqRows 之前）
+      this.lastEnded = { enc: active, zoneName: active.zoneName, endedAt: timestamp };
+      if (timestamp > 0) this.openWipeTail(active, timestamp);
+    }
     this.statusFriendly.clear();
     this.statusEnemy.clear();
     this.shieldByIdNum.clear();
@@ -1249,6 +1479,51 @@ export class KeigennLogEngine {
     return row;
   }
 
+  /**
+   * 33 信号绑定。胜利（40000003 / 40000002）只用于取消待显示摘要；
+   * 只在同区域实战中启动收集。近期死亡行全部迟到时先保留候选。
+   */
+  private bindWipeSignal(cmd: number, logTime: number): WipeEngineEvent | null {
+    const isWipe = cmd === ACTOR_CONTROL_WIPE_FADE_IN || cmd === ACTOR_CONTROL_WIPE_LEGACY;
+    const isVictory = cmd === ACTOR_CONTROL_VICTORY || cmd === ACTOR_CONTROL_VICTORY_VARIANT;
+    if (!isWipe && !isVictory) return null;
+    if (!(logTime > 0)) return null;
+    const enc = this.resolveWipeTarget(logTime);
+    if (!enc) return null;
+    if (isVictory) {
+      return { kind: "victory", command: cmd, logTime, encounterKey: enc.key };
+    }
+    const recentDeaths = this.countRecentPartyDeaths(
+      enc,
+      logTime - WIPE_THRESHOLDS.maxLastDeathToWipeMs,
+      logTime + WIPE_THRESHOLDS.tailEvidenceMs,
+    );
+    if (recentDeaths === 0) {
+      const { count, timestamps } = enc.builder.data;
+      if (
+        !count ||
+        Math.abs(logTime - timestamps[count - 1]!) > WIPE_THRESHOLDS.maxLastDeathToWipeMs
+      )
+        return null;
+    }
+    const state = this.openWipeTail(enc, logTime);
+    // 260 可能先到。首次 33 才开始收集计时，重复信号不续期。
+    if (state.signalAt === undefined) {
+      state.signalAt = logTime;
+      state.deadline = logTime + WIPE_THRESHOLDS.tailEvidenceMs;
+    }
+    return {
+      kind: recentDeaths > 0 ? "wipe" : "candidate",
+      command: cmd,
+      logTime,
+      encounter: enc,
+      encounterKey: enc.key,
+      zoneName: enc.zoneName,
+      recentDeaths,
+      tail: state.tail,
+    };
+  }
+
   private processLineRange(text: string, lineStart: number, lineEnd: number, typeCode: number) {
     // 33 ActorControl (Wipe)
     if (typeCode === 33) {
@@ -1257,8 +1532,13 @@ export class KeigennLogEngine {
         const cmdS = fStart[3]!;
         const cmdE = fEnd[3]!;
         if (cmdE - cmdS === 8 && text.charCodeAt(cmdS) === 52) {
-          // 仅比对 40000003 / 40000010 / 4000000F，绝不越过 lineEnd 扫描全文
+          // 只在当前 33 行的命令字段内解析。
           const cmd = parseHexRange(text, cmdS, cmdE);
+          // 团灭摘要：必须在下面清空状态之前绑定场次、时间与指令
+          let wipeEv: WipeEngineEvent | null = null;
+          if (this.onWipe && this.wipeSilent === 0) {
+            wipeEv = this.bindWipeSignal(cmd, this.parseTimestampRange(text, fStart[1]!, fEnd[1]!));
+          }
           if (cmd === 0x40000003 || cmd === 0x40000010 || cmd === 0x4000000f) {
             this.resetResourceStates();
             this.carryCooldowns.clear();
@@ -1271,6 +1551,7 @@ export class KeigennLogEngine {
               this.encounters[0]?.skillHistory.cooldownEvents.push(["", 0, 0, 2]);
             }
           }
+          if (wipeEv) this.emitWipe(wipeEv);
         }
       }
       return;
@@ -1286,22 +1567,54 @@ export class KeigennLogEngine {
       if (n <= 5 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       if (targetIdNum < 0) return;
+      const resultTime = this.livePull ? this.parseTimestampRange(text, fStart[1]!, fEnd[1]!) : 0;
+      if (this.livePull && resultTime < this.combatTimeStamp) return;
+      const hp = parseDecRange(text, fStart[5]!, fEnd[5]!);
+      const seqNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
+      // 仅在 hp 合法时才消费待结算记录，避免空/非法 HP 导致后续合法结算无法回填
+      const matched =
+        seqNum >= 0 && hp >= 0 ? this.takePendingSeqRow(seqNum, targetIdNum) : undefined;
+      const tailSeqKey =
+        seqNum >= 0 && !matched && this.wipeTail ? seqRowKey(targetIdNum, seqNum) : undefined;
+      if (tailSeqKey && this.wipeTail!.seqIndex.has(tailSeqKey)) {
+        // 已重置场次的迟到结算不回写表格，也不更新下一场的血量或护盾缓存。
+        const seqKey = tailSeqKey;
+        const t = this.wipeTailAccepts(resultTime);
+        const row = t?.seqIndex.get(seqKey);
+        if (
+          t &&
+          row !== undefined &&
+          hp >= 0 &&
+          resultTime >= t.enc.builder.data.timestamps[row]!
+        ) {
+          t.tail.settledHpByRow.set(row, hp);
+          t.seqIndex.delete(seqKey);
+          if (hp === 0) this.emitWipe({ kind: "tail-update", encounterKey: t.enc.key });
+        }
+        return;
+      }
       if (n > 9 && fEnd[9]! > fStart[9]!) {
         const shield = parseDecRange(text, fStart[9]!, fEnd[9]!);
         if (shield >= 0) this.shieldByIdNum.set(targetIdNum, shield);
       }
-      const hp = parseDecRange(text, fStart[5]!, fEnd[5]!);
       if (hp >= 0) {
         this.latestHpByIdNum.set(targetIdNum, hp);
-        if (fEnd[4]! > fStart[4]!) {
-          const seqNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
-          if (seqNum >= 0) {
-            const matched = this.takePendingSeqRow(seqNum, targetIdNum);
-            if (matched) {
-              matched.enc.builder.setSettledHp(matched.rowIdx, hp);
-              this.onRowUpdated?.(matched.enc);
-            }
+        if (matched) {
+          // 这里按原事件的时刻判断复活，避免迟到的旧伤害或治疗结算被当作新行动。
+          matched.enc.builder.setSettledHp(matched.rowIdx, hp);
+          this.onRowUpdated?.(matched.enc);
+          if (hp === 0 && this.wipeTail?.enc === matched.enc) {
+            this.emitWipe({ kind: "tail-update", encounterKey: matched.enc.key });
           }
+        } else if (
+          this.livePull &&
+          !this.wipeTail &&
+          hp > 0 &&
+          (this.wipePartyIdNumSet.size > 0
+            ? this.wipePartyIdNumSet.has(targetIdNum)
+            : this.partyIdNumSet.has(targetIdNum))
+        ) {
+          this.partyPositiveHpAt.set(targetIdNum, resultTime);
         }
       }
       return;
@@ -1929,6 +2242,14 @@ export class KeigennLogEngine {
         const seqNum = parseHexRange(text, fStart[44]!, fEnd[44]!);
         if (seqNum >= 0) {
           this.putPendingSeqRow(seqNum, targetIdNum, { enc, rowIdx });
+          if (this.livePull && seqNum > 0) {
+            this.recentRowSeqEnc = enc;
+            this.recentRowSeq.set(rowIdx, text.slice(fStart[44]!, fEnd[44]!));
+            if (this.recentRowSeq.size > WIPE_RECENT_SEQ_ROWS) {
+              const oldest = this.recentRowSeq.keys().next().value;
+              if (oldest !== undefined) this.recentRowSeq.delete(oldest);
+            }
+          }
         }
       }
 
@@ -2009,6 +2330,7 @@ export class KeigennLogEngine {
       if (n <= 5) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       const timestamp = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
+      if (this.livePull && timestamp < this.combatTimeStamp) return;
       if (this.pctPending.size > 0 && timestamp > 0) this.checkPctPending(timestamp);
       if (this.trackedWhm.size > 0 && timestamp > 0) this.updateWhmLilies(timestamp);
 
@@ -2045,18 +2367,42 @@ export class KeigennLogEngine {
       }
       this.shieldByIdNum.delete(targetIdNum);
 
-      if (this.combatTimeStamp === 0 || !this.partyIdNumSet.has(targetIdNum)) return;
+      if (this.combatTimeStamp === 0) {
+        // 战斗已结束：不写表，只为刚结束的场次记录归属确定的本小队尾部死亡
+        const t = this.wipeTailAccepts(timestamp);
+        const inWipeParty =
+          this.wipePartyIdNumSet.size > 0
+            ? this.wipePartyIdNumSet.has(targetIdNum)
+            : this.partyIdNumSet.has(targetIdNum);
+        if (t && inWipeParty && t.tail.deaths.length < WIPE_TAIL_MAX_ITEMS) {
+          const actorId = this.partyIdStrByNum.get(targetIdNum);
+          if (actorId) {
+            const srcIdNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
+            const terrain = srcIdNum === 0xe0000000;
+            t.tail.deaths.push({
+              actorId,
+              actorName: text.slice(fStart[3]!, fEnd[3]!),
+              source: terrain ? "" : text.slice(fStart[5]!, fEnd[5]!),
+              terrain,
+              timestamp,
+            });
+            this.emitWipe({ kind: "tail-update", encounterKey: t.enc.key });
+          }
+        }
+        return;
+      }
+      if (!this.partyIdNumSet.has(targetIdNum)) return;
 
       const srcIdNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
       const isTerrain = srcIdNum === 0xe0000000;
       const enc = this.encounters[0]!;
       const builder = enc.builder;
       const sourceStrIdx = isTerrain
-        ? builder.internString("地形杀")
+        ? builder.internString(TERRAIN_DEATH_ACTION_CN)
         : builder.internString(text.slice(fStart[5]!, fEnd[5]!));
       const actorIdx = this.getActorIdx(enc, targetIdNum, text, fStart[3]!, fEnd[3]!);
       const actionIdx = builder.internString("Death");
-      const actionCNIdx = builder.internString(isTerrain ? "地形杀" : "死亡");
+      const actionCNIdx = builder.internString(isTerrain ? TERRAIN_DEATH_ACTION_CN : "死亡");
       const metaPacked = packRowMeta(
         EFFECT_DEATH,
         TYPE_DEATH,
@@ -2088,6 +2434,12 @@ export class KeigennLogEngine {
         enc.skillHistory.resourceSnapshots.length - 1,
       );
       this.onRowAppended?.(enc);
+      if (
+        this.wipeTail?.enc === enc &&
+        (this.wipePartyIdNumSet.size === 0 || this.wipePartyIdNumSet.has(targetIdNum))
+      ) {
+        this.emitWipe({ kind: "tail-update", encounterKey: enc.key });
+      }
       return;
     }
 
@@ -2117,6 +2469,8 @@ export class KeigennLogEngine {
 
       if (inACT || inGame) {
         if (this.combatTimeStamp > 0) return;
+        // 新一把开始：旧场次的尾部证据与待显示摘要全部作废
+        this.beginWipeTracking();
         const key = text.slice(fStart[1]!, fEnd[1]!);
         const cur = this.encounters[0]!;
         let created = false;
@@ -2161,6 +2515,8 @@ export class KeigennLogEngine {
       this.resetResourceStates();
       const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
       this.stopCombat(ts);
+      this.closeWipeTail();
+      this.emitWipe({ kind: "cancel", reason: "zone-change" });
       return;
     }
 

@@ -41,6 +41,9 @@ export const ROW_FLAG_DOT = 4;
 export const ROW_FLAG_HEAL = 8;
 export const ROW_FLAG_DEATH = 16;
 
+/** 地形杀死亡行写入的技能名（引擎写入、团灭摘要按此识别） */
+export const TERRAIN_DEATH_ACTION_CN = "地形杀";
+
 export const STATUS_FLAG_POV = 1 << 8;
 export const STATUS_FLAG_FRIENDLY = 1 << 9;
 export const STATUS_FLAG_UNIVERSAL = 1 << 10;
