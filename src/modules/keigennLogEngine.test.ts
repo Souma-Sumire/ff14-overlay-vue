@@ -14,14 +14,20 @@ const PLAYER = "10000001";
 const NAME = "Tank One";
 
 /** 21 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000；leadFlag 给出时伤害放在第二效果槽 */
-function hit(t: number, seq: string, leadFlag?: string): string {
+function hit(
+  t: number,
+  seq: string,
+  leadFlag?: string,
+  actionId = "ABCD",
+  actionName = "Big Hit",
+): string {
   const f: string[] = Array.from({ length: 48 }, () => "0");
   f[0] = "21";
   f[1] = ts(t);
   f[2] = BOSS;
   f[3] = "Boss";
-  f[4] = "ABCD";
-  f[5] = "Big Hit";
+  f[4] = actionId;
+  f[5] = actionName;
   f[6] = PLAYER;
   f[7] = NAME;
   if (leadFlag) {
@@ -92,5 +98,26 @@ describe("21 伤害效果槽", () => {
       expect.soft(data.count, lead).toBe(1);
       expect.soft(data.amounts[0], lead).toBe(100000);
     }
+  });
+});
+
+describe("parseAA=false 过滤", () => {
+  it("unknown_ 技能不会因为被替换为「攻击」而被误判为平 A 丢弃", () => {
+    const engine = makeEngine();
+    // 0xBAB0 在中文表里有非平 A 名称；0xFFFFFE 不在中文表里
+    engine.processLine(hit(2000, "00004000", undefined, "BAB0", "unknown_bab0"));
+    engine.processLine(hit(2100, "00004001", undefined, "FFFFFE", "unknown_fffffe"));
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(2);
+  });
+
+  it("真正的平 A 技能依然会被 parseAA=false 过滤", () => {
+    const engine = makeEngine();
+    engine.processLine(hit(2000, "00004010", undefined, "7", "Attack"));
+    engine.processLine(hit(2100, "00004011", undefined, "8", "攻击"));
+    // ID 7 在中文表里对应「攻击」，即便原名是 unknown_7 也应按平 A 过滤
+    engine.processLine(hit(2200, "00004012", undefined, "7", "unknown_7"));
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(0);
   });
 });

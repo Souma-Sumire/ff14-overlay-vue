@@ -110,7 +110,7 @@ interface ActiveEncounterState {
   skillHistory: EncounterSkillHistory;
   abilityCache: Map<
     number,
-    { actionIdx: number; actionCNIdx: number; idStrIdx: number; isAA: boolean }
+    { actionIdx: number; actionCNIdx: number; idStrIdx: number; isAA: boolean; filterAA: boolean }
   >;
   sourceStrCache: Map<number, number>;
   effectStrCache: Map<number, number>;
@@ -1718,6 +1718,7 @@ export class KeigennLogEngine {
         const abS = fStart[5]!;
         const abE = fEnd[5]!;
         let action: string;
+        let isUnknownRaw = false;
         if (abE - abS > 5 && text.charCodeAt(abS) === 95 && text.startsWith("_rsv_", abS)) {
           const rawName = text.slice(abS, abE);
           const m = rawName.match(/^_rsv_(?<id>\d+)_/);
@@ -1733,18 +1734,23 @@ export class KeigennLogEngine {
           } else {
             action = text.slice(abS, abE);
             if (action.includes("unknown_")) {
+              isUnknownRaw = true;
               action = action.replace(/unknown_.*/, "攻击");
             }
           }
         }
         const cn = rawActionChinese[abilityIdDec];
         const actionCN = cn && cn !== "" ? cn : action;
-        const isAA = isAutoAttackName(action) || isAutoAttackName(actionCN);
+        const isAA = isUnknownRaw
+          ? Boolean(cn && isAutoAttackName(cn))
+          : isAutoAttackName(action) || isAutoAttackName(actionCN);
+        const filterAA = isAA || (!isUnknownRaw && matchesParseAAFilter(action));
         abMeta = {
           actionIdx: builder.internString(action),
           actionCNIdx: builder.internString(actionCN),
           idStrIdx: builder.internString(text.slice(fStart[4]!, fEnd[4]!)),
           isAA,
+          filterAA,
         };
         // 含 _rsv_ 且未命中字典时不缓存，等待后续 262 补齐
         if (!action.startsWith("rsv_")) {
@@ -1752,10 +1758,7 @@ export class KeigennLogEngine {
         }
       }
 
-      if (!this.options.parseAA) {
-        const actionStr = builder.data.strings[abMeta.actionIdx]!;
-        if (abMeta.isAA || matchesParseAAFilter(actionStr)) return;
-      }
+      if (!this.options.parseAA && abMeta.filterAA) return;
 
       const flagsPacked = decodeFlagsPacked(flagInt);
       const effectCode = flagsPacked & 0xf;
