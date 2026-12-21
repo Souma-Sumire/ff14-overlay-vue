@@ -87,7 +87,7 @@ watch(
       store.saveUserOptions();
     }, 150);
   },
-  { deep: true },
+  { deep: 1 },
 );
 const isPush = computed(() => userOptions.order === "push");
 

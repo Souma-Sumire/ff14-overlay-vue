@@ -729,7 +729,7 @@ function applyHoverTarget(el: EventTarget | null) {
   }
 
   if (popoverVisible.value) {
-    popoverVisible.value = false;
+    closePopover();
   }
 }
 
@@ -752,11 +752,16 @@ function handleTableMouseLeave() {
     moveRafId = 0;
   }
   if (!isPopoverPinned.value && popoverVisible.value) {
-    popoverVisible.value = false;
+    closePopover();
   }
 }
 
 function handleMouseMove(e: MouseEvent) {
+  if (!isPointerInsideTable && !popoverVisible.value) {
+    if (!(e.target instanceof Node) || !tableContainer.value?.contains(e.target)) return;
+    isPointerInsideTable = true;
+  }
+
   lastMousePos.x = e.clientX;
   lastMousePos.y = e.clientY;
 
@@ -1644,7 +1649,7 @@ defineExpose({ scrollToBottom });
 
       <Teleport to="body">
         <div
-          v-show="popoverVisible && hoveredRow"
+          v-if="popoverVisible && hoveredRow"
           ref="singletonPopover"
           class="keigenn-singleton-popover"
           :class="{ 'is-interactive': tooltipMode === 'death-recap' || tooltipMode === 'skills' }"

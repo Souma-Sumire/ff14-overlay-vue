@@ -3,20 +3,17 @@ import type { Lang } from "@/types/lang";
 import type { KeigennColumnKey } from "@/utils/keigennRecord2";
 import { ZoomIn } from "@element-plus/icons-vue";
 import { ElIcon, ElMessage, ElPopconfirm } from "element-plus";
-import { computed, nextTick, onUnmounted, ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { VueDraggable } from "vue-draggable-plus";
 import AmountDetailView from "@/components/keigennRecord2/AmountDetailView.vue";
 import DeathRecapView from "@/components/keigennRecord2/DeathRecapView.vue";
 import DeathTemplateEditor from "@/components/keigennRecord2/DeathTemplateEditor.vue";
 import SettingLabel from "@/components/keigennRecord2/SettingLabel.vue";
+import SettingsRange from "@/components/keigennRecord2/SettingsRange.vue";
 import SkillCooldownView from "@/components/keigennRecord2/SkillCooldownView.vue";
 import SkillSortPanel from "@/components/keigennRecord2/SkillSortPanel.vue";
 import { useLang } from "@/composables/useLang";
-import {
-  buildActUrl,
-  resetUserOptionsByKeys,
-  useKeigennRecord2Store,
-} from "@/store/keigennRecord2";
+import { buildActUrl, useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
 import {
   getAmountDetailPreview,
@@ -170,11 +167,6 @@ function clampMatrixColInput(key: MatrixColKey, min: number, max: number) {
 const settingsPanelRef = ref<HTMLElement | null>(null);
 const settingsPreview = ref<SettingsPreviewState>(null);
 const settingsPreviewRef = ref<HTMLElement | null>(null);
-const settingsPreviewStyle = ref<Record<string, string>>({
-  top: "0px",
-  left: "0px",
-  visibility: "hidden",
-});
 let activePreviewTriggerEl: HTMLElement | null = null;
 let isSliderDragging = false;
 let isPointerOverSlider = false;
@@ -235,6 +227,7 @@ const settingsPreviewScaleStyle = computed(() => {
     "--preview-scale": String(baseScale * extraScale),
   };
 });
+watch(settingsPreviewScaleStyle, positionSettingsPreview);
 
 function computeVerticalPreviewPos(triggerRect: DOMRect, previewRect: DOMRect) {
   const gap = 6;
@@ -296,6 +289,12 @@ function positionSettingsPreview() {
     const state = settingsPreview.value;
     if (!el || !trigger || !state) return;
 
+    const style = el.style;
+    const scaleStyle = settingsPreviewScaleStyle.value;
+    style.setProperty("--preview-scale", scaleStyle["--preview-scale"] ?? "");
+    style.setProperty("--skill-icon-size", scaleStyle["--skill-icon-size"] ?? "");
+    style.setProperty("--skill-icon-scale", scaleStyle["--skill-icon-scale"] ?? "");
+
     const triggerRect = trigger.getBoundingClientRect();
     const previewRect = el.getBoundingClientRect();
     const pos =
@@ -307,30 +306,17 @@ function positionSettingsPreview() {
           )
         : computeVerticalPreviewPos(triggerRect, previewRect);
 
-    const nextTop = `${Math.round(pos.top)}px`;
-    const nextLeft = `${Math.round(pos.left)}px`;
-    const cur = settingsPreviewStyle.value;
-    if (
-      cur.top === nextTop &&
-      cur.left === nextLeft &&
-      cur.maxHeight === pos.maxHeight &&
-      cur.visibility === "visible"
-    ) {
-      return;
-    }
-    settingsPreviewStyle.value = {
-      top: nextTop,
-      left: nextLeft,
-      maxHeight: pos.maxHeight,
-      visibility: "visible",
-    };
+    style.top = `${Math.round(pos.top)}px`;
+    style.left = `${Math.round(pos.left)}px`;
+    style.maxHeight = pos.maxHeight;
+    style.visibility = "visible";
   });
 }
 
 function openButtonPreview(state: Exclude<SettingsPreviewState, null>, event: Event) {
   activePreviewTriggerEl = event.currentTarget as HTMLElement | null;
   settingsPreview.value = state;
-  settingsPreviewStyle.value = { top: "0px", left: "0px", visibility: "hidden" };
+  settingsPreviewRef.value?.removeAttribute("style");
   positionSettingsPreview();
 }
 
@@ -348,7 +334,7 @@ function openSliderPreview(target: SliderPreviewKind, event: Event) {
     settingsPreview.value?.kind === "slider" && settingsPreview.value.target === target;
   if (!alreadySame) {
     settingsPreview.value = { kind: "slider", target };
-    settingsPreviewStyle.value = { top: "0px", left: "0px", visibility: "hidden" };
+    settingsPreviewRef.value?.removeAttribute("style");
   }
   positionSettingsPreview();
 }
@@ -456,31 +442,25 @@ onUnmounted(() => {
           </div>
           <div class="setting-row">
             <SettingLabel :label="$t('keigennRecord.settings.scale')" :reset-keys="['scale']" />
-            <span class="setting-ctrl">
-              <input
-                v-model.number="userOptions.scale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['scale'])"
-              />
-              <span class="setting-val">{{ Number(userOptions.scale).toFixed(2) }}</span>
-            </span>
+            <SettingsRange
+              option-key="scale"
+              :label="$t('keigennRecord.settings.scale')"
+              :min="0.6"
+              :max="2"
+              :step="0.05"
+              :digits="2"
+            />
           </div>
           <div class="setting-row">
             <SettingLabel :label="$t('keigennRecord.settings.opacity')" :reset-keys="['opacity']" />
-            <span class="setting-ctrl">
-              <input
-                v-model.number="userOptions.opacity"
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.05"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['opacity'])"
-              />
-              <span class="setting-val">{{ Number(userOptions.opacity).toFixed(2) }}</span>
-            </span>
+            <SettingsRange
+              option-key="opacity"
+              :label="$t('keigennRecord.settings.opacity')"
+              :min="0.1"
+              :max="1"
+              :step="0.05"
+              :digits="2"
+            />
           </div>
           <div class="setting-row">
             <SettingLabel :label="$t('keigennRecord.settings.orderTop')" :reset-keys="['order']" />
@@ -702,52 +682,38 @@ onUnmounted(() => {
               :label="$t('keigennRecord.settings.amountPopoverScale')"
               :reset-keys="['amountPopoverScale']"
             />
-            <span
-              class="setting-ctrl"
+            <SettingsRange
+              option-key="amountPopoverScale"
+              :label="$t('keigennRecord.settings.amountPopoverScale')"
+              :min="0.6"
+              :max="2"
+              :step="0.05"
+              :digits="2"
               @mouseenter="openSliderPreview('amount', $event)"
               @mouseleave="handleSliderMouseLeave"
-            >
-              <input
-                v-model.number="userOptions.amountPopoverScale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @pointerdown="handleSliderPointerDown('amount', $event)"
-                @input="handleSliderInput('amount', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['amountPopoverScale'])"
-              />
-              <span class="setting-val">{{
-                Number(userOptions.amountPopoverScale).toFixed(2)
-              }}</span>
-            </span>
+              @pointerdown="handleSliderPointerDown('amount', $event)"
+              @input="handleSliderInput('amount', $event)"
+              @blur="handleSliderBlur"
+            />
           </div>
           <div class="setting-row">
             <SettingLabel
               :label="$t('keigennRecord.settings.deathRecapPopoverScale')"
               :reset-keys="['deathRecapPopoverScale']"
             />
-            <span
-              class="setting-ctrl"
+            <SettingsRange
+              option-key="deathRecapPopoverScale"
+              :label="$t('keigennRecord.settings.deathRecapPopoverScale')"
+              :min="0.6"
+              :max="2"
+              :step="0.05"
+              :digits="2"
               @mouseenter="openSliderPreview('death-recap', $event)"
               @mouseleave="handleSliderMouseLeave"
-            >
-              <input
-                v-model.number="userOptions.deathRecapPopoverScale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @pointerdown="handleSliderPointerDown('death-recap', $event)"
-                @input="handleSliderInput('death-recap', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['deathRecapPopoverScale'])"
-              />
-              <span class="setting-val">{{
-                Number(userOptions.deathRecapPopoverScale).toFixed(2)
-              }}</span>
-            </span>
+              @pointerdown="handleSliderPointerDown('death-recap', $event)"
+              @input="handleSliderInput('death-recap', $event)"
+              @blur="handleSliderBlur"
+            />
           </div>
 
           <div class="settings-divider" />
@@ -821,24 +787,18 @@ onUnmounted(() => {
               :label="$t(activeIconSizeMeta.labelKey)"
               :reset-keys="[activeIconSizeMeta.key]"
             />
-            <span
-              class="setting-ctrl"
+            <SettingsRange
+              :option-key="activeIconSizeMeta.key"
+              :label="$t(activeIconSizeMeta.labelKey)"
+              :min="activeIconSizeMeta.min"
+              :max="activeIconSizeMeta.max"
+              suffix="px"
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
-            >
-              <input
-                v-model.number="userOptions[activeIconSizeMeta.key]"
-                type="range"
-                :min="activeIconSizeMeta.min"
-                :max="activeIconSizeMeta.max"
-                step="1"
-                @pointerdown="handleSliderPointerDown('skill', $event)"
-                @input="handleSliderInput('skill', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, [activeIconSizeMeta.key])"
-              />
-              <span class="setting-val">{{ userOptions[activeIconSizeMeta.key] }}px</span>
-            </span>
+              @pointerdown="handleSliderPointerDown('skill', $event)"
+              @input="handleSliderInput('skill', $event)"
+              @blur="handleSliderBlur"
+            />
           </div>
           <div v-if="userOptions.skillLayout === 'matrix'" class="setting-row setting-wrap-row">
             <SettingLabel
@@ -870,50 +830,36 @@ onUnmounted(() => {
               :label="$t(activeLinearColLimitMeta.labelKey)"
               :reset-keys="[activeLinearColLimitMeta.key]"
             />
-            <span
-              class="setting-ctrl"
+            <SettingsRange
+              :option-key="activeLinearColLimitMeta.key"
+              :label="$t(activeLinearColLimitMeta.labelKey)"
+              :min="activeLinearColLimitMeta.min"
+              :max="activeLinearColLimitMeta.max"
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
-            >
-              <input
-                v-model.number="userOptions[activeLinearColLimitMeta.key]"
-                type="range"
-                :min="activeLinearColLimitMeta.min"
-                :max="activeLinearColLimitMeta.max"
-                step="1"
-                @pointerdown="handleSliderPointerDown('skill', $event)"
-                @input="handleSliderInput('skill', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, [activeLinearColLimitMeta.key])"
-              />
-              <span class="setting-val">{{ userOptions[activeLinearColLimitMeta.key] }}</span>
-            </span>
+              @pointerdown="handleSliderPointerDown('skill', $event)"
+              @input="handleSliderInput('skill', $event)"
+              @blur="handleSliderBlur"
+            />
           </div>
           <div class="setting-row">
             <SettingLabel
               :label="$t('keigennRecord.settings.skillPopoverScale')"
               :reset-keys="['skillPopoverScale']"
             />
-            <span
-              class="setting-ctrl"
+            <SettingsRange
+              option-key="skillPopoverScale"
+              :label="$t('keigennRecord.settings.skillPopoverScale')"
+              :min="0.6"
+              :max="2"
+              :step="0.05"
+              :digits="2"
               @mouseenter="openSliderPreview('skill', $event)"
               @mouseleave="handleSliderMouseLeave"
-            >
-              <input
-                v-model.number="userOptions.skillPopoverScale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @pointerdown="handleSliderPointerDown('skill', $event)"
-                @input="handleSliderInput('skill', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['skillPopoverScale'])"
-              />
-              <span class="setting-val">{{
-                Number(userOptions.skillPopoverScale).toFixed(2)
-              }}</span>
-            </span>
+              @pointerdown="handleSliderPointerDown('skill', $event)"
+              @input="handleSliderInput('skill', $event)"
+              @blur="handleSliderBlur"
+            />
           </div>
           <div class="setting-row setting-wrap-row">
             <SettingLabel
@@ -959,13 +905,8 @@ onUnmounted(() => {
     </div>
 
     <Teleport to="body">
-      <div
-        v-if="settingsPreview"
-        ref="settingsPreviewRef"
-        class="skill-layout-preview-popover"
-        :style="settingsPreviewStyle"
-      >
-        <div class="settings-preview-scale" :style="settingsPreviewScaleStyle">
+      <div v-if="settingsPreview" ref="settingsPreviewRef" class="skill-layout-preview-popover">
+        <div class="settings-preview-scale">
           <SkillCooldownView
             v-if="settingsPreview.kind === 'layout'"
             :skills="previewSkills"
@@ -1168,57 +1109,6 @@ onUnmounted(() => {
     accent-color: #3b7be0;
     cursor: pointer;
     flex-shrink: 0;
-  }
-}
-
-.setting-ctrl {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  flex-shrink: 0;
-
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 96px;
-    height: 4px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
-    outline: none;
-    cursor: pointer;
-
-    &::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: #4c8df6;
-      border: 1.5px solid #eef2f7;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-      transition: transform 0.1s ease;
-
-      &:hover {
-        transform: scale(1.12);
-      }
-    }
-
-    &::-moz-range-thumb {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: #4c8df6;
-      border: 1.5px solid #eef2f7;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-    }
-  }
-
-  .setting-val {
-    min-width: 36px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    color: #e6ebf2;
   }
 }
 
@@ -1656,6 +1546,9 @@ onUnmounted(() => {
 
 .skill-layout-preview-popover {
   position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
   z-index: 4100;
   pointer-events: none;
   width: max-content;
