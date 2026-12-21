@@ -95,9 +95,55 @@ const isDragOverPage = ref(false);
 let pageDragCounter = 0;
 
 const SIDEBAR_WIDTH_STORAGE_KEY = "keigenn-record-2-sidebar-width";
+const BROWSER_SELECTION_STORAGE_KEY = "keigenn-record-2-browser-selection";
 const DEFAULT_SIDEBAR_WIDTH = 272;
 const MIN_SIDEBAR_WIDTH = 160;
 const MAX_SIDEBAR_WIDTH = 560;
+
+interface SavedBrowserSelection {
+  dirName: string;
+  fileKey: string;
+  encounterKey: string;
+}
+
+function loadSavedBrowserSelection(): SavedBrowserSelection | null {
+  try {
+    const raw = localStorage.getItem(BROWSER_SELECTION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedBrowserSelection>;
+    if (
+      parsed &&
+      typeof parsed.dirName === "string" &&
+      typeof parsed.fileKey === "string" &&
+      parsed.fileKey.length > 0 &&
+      typeof parsed.encounterKey === "string"
+    ) {
+      return {
+        dirName: parsed.dirName,
+        fileKey: parsed.fileKey,
+        encounterKey: parsed.encounterKey,
+      };
+    }
+  } catch {
+    // 忽略本地存储读取异常
+  }
+  return null;
+}
+
+function saveBrowserSelection(encounterKey = data.value[select.value]?.key ?? "") {
+  if (!store.isBrowser || !folderName.value || !activeLogKey.value) return;
+  if (!encounterKey || encounterKey === "init") return;
+  try {
+    const payload: SavedBrowserSelection = {
+      dirName: folderName.value,
+      fileKey: activeLogKey.value,
+      encounterKey,
+    };
+    localStorage.setItem(BROWSER_SELECTION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // 忽略本地存储写入异常
+  }
+}
 
 function loadSavedSidebarWidth(): number {
   try {
@@ -650,6 +696,9 @@ async function loadEncounterDetail(index: number) {
 
 watch(select, async (newVal) => {
   await loadEncounterDetail(newVal);
+  if (store.isBrowser && activeLogKey.value) {
+    saveBrowserSelection(data.value[newVal]?.key ?? "");
+  }
 });
 
 watch(
@@ -994,6 +1043,7 @@ function resetBrowserViewToEmpty() {
 function applyParsedLogResult(
   result: { encounters: Encounter[]; persistentState: EnginePersistentState },
   signature: string,
+  preferredEncounterKey?: string,
 ) {
   clearTemporaryFilters();
   const ordered = isPush.value ? result.encounters.slice().reverse() : result.encounters;
@@ -1002,10 +1052,18 @@ function applyParsedLogResult(
   engine.resetAll();
   engine.importPersistentState(result.persistentState);
   data.value = valid.length > 0 ? valid : [createEmptyEncounter()];
-  select.value = isPush.value ? data.value.length - 1 : 0;
+  const defaultIndex = isPush.value ? data.value.length - 1 : 0;
+  const preferredIndex = preferredEncounterKey
+    ? data.value.findIndex((e) => e.key === preferredEncounterKey)
+    : -1;
+  select.value = preferredIndex !== -1 ? preferredIndex : defaultIndex;
   loadedLogSignature.value = signature;
   activeEncounterVersion.value++;
   triggerRef(data);
+
+  if (store.isBrowser && activeLogKey.value) {
+    saveBrowserSelection(data.value[select.value]?.key ?? "");
+  }
 }
 
 function getLogFileSignature(key: string, size: number, lastModified: number): string {
@@ -1045,7 +1103,11 @@ function handleEmptyLogFile(entry: LocalLogFileEntry, signature: string, autoFal
   resetBrowserViewToEmpty();
 }
 
-async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false) {
+async function selectLocalLogFile(
+  entry: LocalLogFileEntry,
+  autoFallback = false,
+  preferredEncounterKey?: string,
+) {
   if (!autoFallback && window.innerWidth <= 720) {
     fileListOpen.value = false;
   }
@@ -1086,7 +1148,7 @@ async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false
       handleEmptyLogFile(entry, signature, autoFallback);
       return;
     }
-    applyParsedLogResult(cached, signature);
+    applyParsedLogResult(cached, signature, preferredEncounterKey);
     return;
   }
 
@@ -1103,7 +1165,7 @@ async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false
     logProbeCache.set(signature, true);
     saveLogProbeCache(logProbeCache);
     setParsedLogCache(signature, result);
-    applyParsedLogResult(result, signature);
+    applyParsedLogResult(result, signature, preferredEncounterKey);
   } catch (e) {
     console.error("Failed to parse local log file:", e);
     if (seq === activeLogLoadSeq) {
@@ -1116,7 +1178,10 @@ async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false
   }
 }
 
-async function scanCurrentDirectory(preserveSelection: boolean) {
+async function scanCurrentDirectory(
+  preserveSelection: boolean,
+  savedSelection?: SavedBrowserSelection | null,
+) {
   const handle = currentDirHandle.value;
   if (!handle) return;
 
@@ -1150,8 +1215,16 @@ async function scanCurrentDirectory(preserveSelection: boolean) {
       if (found) {
         const sig = getLogFileSignature(found.key, found.size, found.lastModified);
         if (sig !== loadedLogSignature.value) {
-          await selectLocalLogFile(found, true);
+          await selectLocalLogFile(found, true, data.value[select.value]?.key);
         }
+        return;
+      }
+    }
+
+    if (savedSelection && savedSelection.dirName === handle.name) {
+      const found = result.logs.find((item) => item.key === savedSelection.fileKey);
+      if (found) {
+        await selectLocalLogFile(found, true, savedSelection.encounterKey);
         return;
       }
     }
@@ -1186,7 +1259,7 @@ async function openDirectoryHandle(handle: FileSystemDirectoryHandle, persist: b
     });
   }
 
-  await scanCurrentDirectory(false);
+  await scanCurrentDirectory(false, persist ? null : loadSavedBrowserSelection());
 }
 
 async function pickLogFolder() {
