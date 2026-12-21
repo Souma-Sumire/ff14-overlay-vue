@@ -228,6 +228,14 @@ export interface ColumnarEncounterData {
   allActorIdxs: number[];
 }
 
+export interface TailDeathRecord {
+  actorId: string;
+  actorName: string;
+  source: string;
+  terrain: boolean;
+  timestamp: number;
+}
+
 export interface Encounter {
   key: string;
   zoneId?: number;
@@ -237,6 +245,9 @@ export interface Encounter {
   rowCount?: number;
   columnar?: ColumnarEncounterData;
   skillHistory?: EncounterSkillHistory;
+  wipeTime?: number;
+  tailDeaths?: TailDeathRecord[];
+  partyMemberIds?: string[];
 }
 
 export type KeigennType = "multiplier" | "absorbed";

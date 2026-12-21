@@ -444,7 +444,22 @@
       "cancel": "Cancel",
       "copyActUrl": "Copy ACT URL with Settings",
       "copyActSuccess": "ACT URL Copied",
-      "clearedRecords": "Records Cleared"
+      "clearedRecords": "Records Cleared",
+      "wipeSummary": "Wipe Summary",
+      "wipeSummaryTts": "Wipe Summary TTS"
+    },
+    "wipeSummary": {
+      "downed": "{downed} downed in {sec}s.",
+      "downedByHit": "{downed} downed in {sec}s, {victims} killed by {action}.",
+      "downedByHitMit": "{downed} downed in {sec}s, {victims} killed by {action} (min {mit} party mit).",
+      "downedByHitMitBaseline": "{downed} downed in {sec}s, {victims} killed by {action} (min {mit} party mit, party median {baseline}).",
+      "collapse": "{action} downed {victims} first, {total} downed over {sec}s.",
+      "collapseDouble": "{action} downed {victims} first (at least {repeat} hit twice), {total} downed over {sec}s.",
+      "terrain": "{count} terrain death(s).",
+      "ready": "Likely ready: {list}.",
+      "readyItem": "{job}'s {skill}",
+      "listSep": ", ",
+      "close": "Close"
     }
   },
   "keySkillTimer": {

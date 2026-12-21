@@ -4,6 +4,7 @@ import type {
   EnginePersistentState,
   EnginePlayerSP,
   TrackedSkillMeta,
+  WipeSignalEvent,
 } from "@/modules/keigennLogEngine";
 import type { FileSystemDirectoryHandleCompat, LocalLogFileEntry } from "@/modules/keigennLogFiles";
 import type { ColumnarEncounterData, CombatDataEvent, Encounter } from "@/types/keigennRecord2";
@@ -31,6 +32,7 @@ import {
 import { useRoute } from "vue-router";
 import SettingsModal from "@/components/keigennRecord2/SettingsModal.vue";
 import KeigennRecord2Table from "@/components/keigennRecord2/Table.vue";
+import WipeSummaryBar from "@/components/keigennRecord2/WipeSummaryBar.vue";
 import { useDev } from "@/composables/useDev";
 import { useIndexedDB } from "@/composables/useIndexedDB";
 import { useKeigennRecordFilters } from "@/composables/useKeigennRecordFilters";
@@ -269,6 +271,7 @@ watchEffect(() => {
 });
 
 onUnmounted(() => {
+  clearWipeSummaryTimer();
   document.documentElement.style.removeProperty(SCALE_CSS_VAR);
   combatSelectPopperObserver?.disconnect();
   clearScheduledStopCombatPersistence();
@@ -339,6 +342,7 @@ const STOP_COMBAT_SAVE_DELAY = 500;
 
 let isNewVersion = false;
 const tableRef = ref<InstanceType<typeof KeigennRecord2Table> | null>(null);
+const wipeSummaryBarRef = ref<InstanceType<typeof WipeSummaryBar> | null>(null);
 const activeEncounterVersion = ref(0);
 let liveFlushRafId: number | null = null;
 let pendingLiveScroll = false;
@@ -419,6 +423,9 @@ function syncActiveEncounterHeader(
   target.rowCount = src.builder.data.count;
   target.columnar = src.builder.data;
   target.skillHistory = src.skillHistory;
+  target.wipeTime = src.wipeTime;
+  target.tailDeaths = src.tailDeaths.length > 0 ? src.tailDeaths : undefined;
+  target.partyMemberIds = src.partyMemberIds;
 }
 
 function findActiveEncounterEntry(enc: {
@@ -456,6 +463,9 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
     rowCount: enc.builder.data.count,
     columnar: enc.builder.data,
     skillHistory: enc.skillHistory,
+    wipeTime: enc.wipeTime,
+    tailDeaths: enc.tailDeaths.length > 0 ? enc.tailDeaths : undefined,
+    partyMemberIds: enc.partyMemberIds,
   });
   if (isPush.value) {
     data.value.push(entry);
@@ -471,8 +481,41 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   return { entry, created: true };
 }
 
+let wipeSummaryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearWipeSummaryTimer() {
+  if (wipeSummaryTimer !== null) {
+    clearTimeout(wipeSummaryTimer);
+    wipeSummaryTimer = null;
+  }
+}
+
+watch(
+  () => userOptions.wipeSummary,
+  (enabled) => {
+    if (!enabled) clearWipeSummaryTimer();
+  },
+);
+
+function scheduleWipeSummary(ev: WipeSignalEvent) {
+  clearWipeSummaryTimer();
+  const { encounter } = ev;
+  // 短暂等待尾部 25/37 行落表后刷新当前场次并按需语音播报（500ms 远小于 3 秒预算）
+  wipeSummaryTimer = setTimeout(() => {
+    wipeSummaryTimer = null;
+    const target = findActiveEncounterEntry(encounter);
+    if (!target) return;
+    syncActiveEncounterHeader(encounter, target);
+    activeEncounterVersion.value++;
+    triggerRef(data);
+    scheduleStopCombatPersistence(target);
+    wipeSummaryBarRef.value?.speakEncounter(target);
+  }, 500);
+}
+
 const engine = new KeigennLogEngine(trackedSkillsMeta, {
   onEncounterCreated(enc) {
+    clearWipeSummaryTimer();
     const { entry } = ensureActiveEncounterEntry(enc);
     syncActiveEncounterHeader(enc, entry);
     const idx = data.value.indexOf(entry);
@@ -528,6 +571,9 @@ const engine = new KeigennLogEngine(trackedSkillsMeta, {
     activeEncounterVersion.value++;
     triggerRef(data);
     scheduleStopCombatPersistence(target);
+  },
+  onWipe(ev) {
+    scheduleWipeSummary(ev);
   },
 });
 
@@ -596,7 +642,11 @@ function savePersistentData(stateOverride?: EnginePersistentState) {
     localStorage.setItem(STORAGE_KEYS.ENTITIES_MAP, JSON.stringify(state.entitiesMap));
     localStorage.setItem(STORAGE_KEYS.PARTY_EVENT, JSON.stringify(state.partyEventParty));
     localStorage.setItem(STORAGE_KEYS.RSV_DATA, JSON.stringify(state.rsvData));
-    localStorage.setItem(STORAGE_KEYS.ZONE_ID, state.zoneId ? String(state.zoneId) : "");
+    if (state.zoneId) {
+      localStorage.setItem(STORAGE_KEYS.ZONE_ID, String(state.zoneId));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.ZONE_ID);
+    }
   } catch (e) {
     console.error("Failed to save persistent data:", e);
   }
@@ -619,6 +669,17 @@ function toStoredEncounter(encounter: Encounter): Encounter {
     rowCount: columnar?.count ?? raw.rowCount ?? 0,
     columnar,
     skillHistory: raw.skillHistory,
+    ...(raw.wipeTime !== undefined
+      ? {
+          wipeTime: raw.wipeTime,
+          ...(raw.tailDeaths && raw.tailDeaths.length > 0
+            ? { tailDeaths: raw.tailDeaths.slice() }
+            : {}),
+          ...(raw.partyMemberIds && raw.partyMemberIds.length > 0
+            ? { partyMemberIds: raw.partyMemberIds.slice() }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -694,6 +755,9 @@ async function loadEncounterDetail(index: number) {
         encounter.columnar = detail.columnar;
         encounter.skillHistory = detail.skillHistory;
         encounter.rowCount = detail.columnar.count;
+        encounter.wipeTime = detail.wipeTime;
+        encounter.tailDeaths = detail.tailDeaths;
+        encounter.partyMemberIds = detail.partyMemberIds;
         triggerRef(data);
       }
     } catch (e) {
@@ -919,6 +983,8 @@ const browserSelectModel = computed<number | undefined>({
 const canImportLog = computed(() => store.isBrowser || dev.value);
 
 async function clearAllEncounters() {
+  clearWipeSummaryTimer();
+  wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   clearScheduledStopCombatPersistence();
   engine.resetAll();
@@ -998,6 +1064,8 @@ function runImportInWorker(fileList: File[]): Promise<{
 async function processLogFiles(files: FileList | null) {
   if (!files || files.length === 0) return;
 
+  clearWipeSummaryTimer();
+  wipeSummaryBarRef.value?.resetDismissed();
   clearScheduledStopCombatPersistence();
   beginLoading();
   beginFullscreenLoading();
@@ -1031,6 +1099,8 @@ async function processLogFiles(files: FileList | null) {
 }
 
 function resetBrowserViewToEmpty() {
+  clearWipeSummaryTimer();
+  wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   engine.resetAll();
   data.value = [createEmptyEncounter()];
@@ -1046,6 +1116,8 @@ function applyParsedLogResult(
   signature: string,
   preferredEncounterKey?: string,
 ) {
+  clearWipeSummaryTimer();
+  wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   const ordered = isPush.value ? result.encounters.slice().reverse() : result.encounters;
   const valid = ordered.filter((e) => (e.columnar?.count ?? 0) > 0).map((e) => markRaw(e));
@@ -1788,7 +1860,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                 @click="clickMinimize"
               />
             </header>
-            <main v-show="!minimize" style="height: 100%">
+            <main v-show="!minimize">
               <KeigennRecord2Table
                 ref="tableRef"
                 v-model:action-filter="actionFilter"
@@ -1812,6 +1884,12 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   </div>
                 </template>
               </KeigennRecord2Table>
+              <WipeSummaryBar
+                ref="wipeSummaryBarRef"
+                :encounters="data"
+                :selected-index="select"
+                :version="activeEncounterVersion"
+              />
             </main>
           </div>
         </div>
@@ -1883,6 +1961,14 @@ main {
   top: 0px;
   bottom: 0px;
   width: 100%;
+  display: flex;
+  flex-direction: column;
+
+  > :deep(.table-container) {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
 }
 
 .wrapper {

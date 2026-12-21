@@ -610,6 +610,20 @@ onUnmounted(() => {
             />
             <input v-model="userOptions.minimize" type="checkbox" />
           </div>
+          <div class="setting-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.wipeSummary')"
+              :reset-keys="['wipeSummary']"
+            />
+            <input v-model="userOptions.wipeSummary" type="checkbox" />
+          </div>
+          <div v-if="userOptions.wipeSummary" class="setting-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.wipeSummaryTts')"
+              :reset-keys="['wipeSummaryTts']"
+            />
+            <input v-model="userOptions.wipeSummaryTts" type="checkbox" />
+          </div>
 
           <div class="settings-divider" />
 

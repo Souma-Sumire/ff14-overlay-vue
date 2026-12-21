@@ -1,4 +1,9 @@
-import type { Encounter, EncounterSkillHistory, SkillRosterPlayer } from "@/types/keigennRecord2";
+import type {
+  Encounter,
+  EncounterSkillHistory,
+  SkillRosterPlayer,
+  TailDeathRecord,
+} from "@/types/keigennRecord2";
 import type { CLang, Lang } from "@/types/lang";
 import type { Player } from "@/types/partyPlayer";
 import actionChineseRaw from "@/resources/generated/actionChinese.json";
@@ -90,7 +95,9 @@ interface ActiveStatusEntry {
   perfDarkness: number;
 }
 
-interface ActiveEncounterState {
+export type { TailDeathRecord };
+
+export interface ActiveEncounterState {
   key: string;
   zoneId?: number;
   durationMs: number;
@@ -98,6 +105,9 @@ interface ActiveEncounterState {
   timestamp: number;
   builder: ColumnarTableBuilder;
   skillHistory: EncounterSkillHistory;
+  wipeTime?: number;
+  tailDeaths: TailDeathRecord[];
+  partyMemberIds?: string[];
   abilityCache: Map<
     number,
     { actionIdx: number; actionCNIdx: number; idStrIdx: number; isAA: boolean }
@@ -105,6 +115,14 @@ interface ActiveEncounterState {
   sourceStrCache: Map<number, number>;
   effectStrCache: Map<number, number>;
   actorIdxCache: Map<number, number>;
+}
+
+export interface WipeSignalEvent {
+  command: number;
+  timestamp: number;
+  encounter: ActiveEncounterState;
+  /** 260 脱战后 3 秒内迟到的 25 行死亡（不污染主表格，仅用于团灭摘要） */
+  tailDeaths: TailDeathRecord[];
 }
 
 /** 21/22 伤害行等待 37 结算血量回填 */
@@ -323,6 +341,10 @@ export class KeigennLogEngine {
   private onEncounterFinished?: (enc: ActiveEncounterState) => void;
   private onRowAppended?: (enc: ActiveEncounterState) => void;
   private onRowUpdated?: (enc: ActiveEncounterState) => void;
+  private onWipe?: (ev: WipeSignalEvent) => void;
+  private isBatchImport = false;
+  private lastCombatEndTs = 0;
+  private lastEndedEncounter: ActiveEncounterState | undefined;
 
   constructor(
     trackedSkills: TrackedSkillMeta[],
@@ -331,12 +353,14 @@ export class KeigennLogEngine {
       onEncounterFinished?: (enc: ActiveEncounterState) => void;
       onRowAppended?: (enc: ActiveEncounterState) => void;
       onRowUpdated?: (enc: ActiveEncounterState) => void;
+      onWipe?: (ev: WipeSignalEvent) => void;
     },
   ) {
     this.onEncounterCreated = callbacks?.onEncounterCreated;
     this.onEncounterFinished = callbacks?.onEncounterFinished;
     this.onRowAppended = callbacks?.onRowAppended;
     this.onRowUpdated = callbacks?.onRowUpdated;
+    this.onWipe = callbacks?.onWipe;
 
     const trackedDecIds = new Set<number>();
     for (let i = 0; i < trackedSkills.length; i++) {
@@ -383,6 +407,8 @@ export class KeigennLogEngine {
     this.carryCooldowns.clear();
     this.clearResourceTrackers();
     this.invalidateJobCache();
+    this.lastCombatEndTs = 0;
+    this.lastEndedEncounter = undefined;
     this.encounters = [this.createEmptyActiveEncounter("init", -1)];
   }
 
@@ -461,6 +487,9 @@ export class KeigennLogEngine {
 
   private startCombat(key: string, startTime: number, durationMs = 0) {
     if (!Number.isFinite(startTime) || startTime <= 0 || durationMs < 0) return null;
+    this.clearPendingSeqRows();
+    this.lastCombatEndTs = 0;
+    this.lastEndedEncounter = undefined;
     const cur = this.encounters[0]!;
     let created = false;
     if (cur.builder.data.count !== 0) {
@@ -469,6 +498,9 @@ export class KeigennLogEngine {
       created = true;
     } else {
       cur.skillHistory = this.createSkillHistorySeed();
+      cur.wipeTime = undefined;
+      cur.tailDeaths = [];
+      cur.partyMemberIds = undefined;
       this.currentRosterIdx = -1;
       this.lastCapturedResVersion = -1;
     }
@@ -544,6 +576,15 @@ export class KeigennLogEngine {
         rowCount: e.builder.data.count,
         columnar: trim ? e.builder.toTrimmedData() : e.builder.data,
         skillHistory: e.skillHistory,
+        ...(e.wipeTime !== undefined
+          ? {
+              wipeTime: e.wipeTime,
+              ...(e.tailDeaths.length > 0 ? { tailDeaths: e.tailDeaths.slice() } : {}),
+              ...(e.partyMemberIds && e.partyMemberIds.length > 0
+                ? { partyMemberIds: e.partyMemberIds.slice() }
+                : {}),
+            }
+          : {}),
       });
     }
     return out;
@@ -560,18 +601,23 @@ export class KeigennLogEngine {
   }
 
   public processText(text: string, shouldStop?: () => boolean) {
-    const len = text.length;
-    let pos = 0;
-    while (pos < len) {
-      let end = text.indexOf("\n", pos);
-      if (end === -1) end = len;
-      const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
-      const typeCode = matchHandledTypeCode(text, pos, lineEnd);
-      if (typeCode !== -1) {
-        this.processLineRange(text, pos, lineEnd, typeCode);
-        if (shouldStop?.()) return;
+    this.isBatchImport = true;
+    try {
+      const len = text.length;
+      let pos = 0;
+      while (pos < len) {
+        let end = text.indexOf("\n", pos);
+        if (end === -1) end = len;
+        const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end;
+        const typeCode = matchHandledTypeCode(text, pos, lineEnd);
+        if (typeCode !== -1) {
+          this.processLineRange(text, pos, lineEnd, typeCode);
+          if (shouldStop?.()) return;
+        }
+        pos = end + 1;
       }
-      pos = end + 1;
+    } finally {
+      this.isBatchImport = false;
     }
   }
 
@@ -605,6 +651,7 @@ export class KeigennLogEngine {
       timestamp,
       builder: new ColumnarTableBuilder(timestamp > 0 ? timestamp : 0, this.povId),
       skillHistory: this.createSkillHistorySeed(),
+      tailDeaths: [],
       abilityCache: new Map(),
       sourceStrCache: new Map(),
       effectStrCache: new Map(),
@@ -927,16 +974,32 @@ export class KeigennLogEngine {
     if (Number.isFinite(elapsed) && elapsed > enc.durationMs) enc.durationMs = elapsed;
   }
 
+  /** 解析当前本小队成员 ID（优先 PartyChanged.inParty，回退 11 行所属 8 人切片，兼容离线导入） */
+  private resolveOwnPartyMemberIds(): string[] | undefined {
+    if (this.partyEventParty.length > 0) {
+      const ids = this.partyEventParty.filter((p) => p.inParty && p.id).map((p) => p.id);
+      if (ids.length > 0) return ids;
+    }
+    if (this.partyLogList.length > 0) {
+      if (this.partyLogList.length <= 8) return this.partyLogList.slice();
+      const povIdx = this.povId ? this.partyLogList.indexOf(this.povId) : -1;
+      const start = povIdx >= 0 ? Math.floor(povIdx / 8) * 8 : 0;
+      return this.partyLogList.slice(start, start + 8);
+    }
+    return undefined;
+  }
+
   private stopCombat(timestamp: number) {
     const active = this.activeCombat;
     if (!active) return;
     this.advanceDuration(active, timestamp);
     this.activeCombat = undefined;
+    this.lastCombatEndTs = timestamp;
+    this.lastEndedEncounter = active;
     this.statusFriendly.clear();
     this.statusEnemy.clear();
     this.shieldByIdNum.clear();
     this.latestHpByIdNum.clear();
-    this.clearPendingSeqRows();
     this.invalidateJobCache();
     this.onEncounterFinished?.(active);
   }
@@ -988,10 +1051,30 @@ export class KeigennLogEngine {
             this.carryCooldowns.clear();
             this.shieldByIdNum.clear();
             this.latestHpByIdNum.clear();
-            this.clearPendingSeqRows();
             this.statusFriendly.clear();
             this.statusEnemy.clear();
+            const enc = this.activeCombat ?? this.lastEndedEncounter;
             this.activeCombat?.skillHistory.cooldownEvents.push(["", 0, 0, 2]);
+            if (cmd === 0x40000003) {
+              this.clearPendingSeqRows();
+            } else if (
+              enc &&
+              enc.key !== "init" &&
+              enc.builder.data.count > 0 &&
+              enc.wipeTime === undefined
+            ) {
+              const timestamp = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
+              enc.wipeTime = timestamp;
+              enc.partyMemberIds = this.resolveOwnPartyMemberIds();
+              if (!this.isBatchImport && this.onWipe) {
+                this.onWipe({
+                  command: cmd,
+                  timestamp,
+                  encounter: enc,
+                  tailDeaths: enc.tailDeaths,
+                });
+              }
+            }
           }
         }
       }
@@ -1580,8 +1663,29 @@ export class KeigennLogEngine {
       }
       this.shieldByIdNum.delete(targetIdNum);
 
+      if (!this.partyIdNumSet.has(targetIdNum)) return;
       const enc = this.activeCombat;
-      if (!enc || !this.partyIdNumSet.has(targetIdNum)) return;
+      if (!enc) {
+        const tailEnc = this.lastEndedEncounter;
+        if (
+          tailEnc &&
+          this.lastCombatEndTs > 0 &&
+          timestamp >= this.lastCombatEndTs &&
+          timestamp - this.lastCombatEndTs <= 3000 &&
+          tailEnc.tailDeaths.length < 32
+        ) {
+          const srcIdNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
+          const isTerrain = srcIdNum === 0xe0000000;
+          tailEnc.tailDeaths.push({
+            actorId: text.slice(fStart[2]!, fEnd[2]!),
+            actorName: text.slice(fStart[3]!, fEnd[3]!),
+            source: isTerrain ? "" : text.slice(fStart[5]!, fEnd[5]!),
+            terrain: isTerrain,
+            timestamp,
+          });
+        }
+        return;
+      }
 
       const srcIdNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
       const isTerrain = srcIdNum === 0xe0000000;
@@ -1645,8 +1749,11 @@ export class KeigennLogEngine {
       this.isPvP = Boolean(zoneInfo && zoneInfo.contentType === ContentType.Pvp);
       this.carryCooldowns.clear();
       this.resetResourceStates();
+      this.clearPendingSeqRows();
       const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
       this.stopCombat(ts);
+      this.lastCombatEndTs = 0;
+      this.lastEndedEncounter = undefined;
       return;
     }
 

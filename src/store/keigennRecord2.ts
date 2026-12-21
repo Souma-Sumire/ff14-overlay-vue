@@ -34,6 +34,8 @@ export interface KeigennUserOptions {
   statusCN: boolean;
   order: "unshift" | "push";
   anonymous: boolean;
+  wipeSummary: boolean;
+  wipeSummaryTts: boolean;
   lang: Lang;
 }
 
@@ -66,6 +68,8 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   statusCN: true, // status显示中文化
   order: "unshift", // 数据排列顺序
   anonymous: false, // 匿名模式（玩家名替换为职业名）
+  wipeSummary: false, // 团灭后显示简要摘要
+  wipeSummaryTts: false, // 团灭摘要语音播报
   lang: "zhCn", // 界面语言
 };
 
@@ -96,6 +100,7 @@ export function buildActUrl(options: KeigennUserOptions, baseUrl?: string): stri
   const base = baseUrl ?? `${window.location.origin}${window.location.pathname}#/keigennRecord2`;
   const q = new URLSearchParams();
   for (const key of USER_OPTION_KEYS) {
+    if (key === "wipeSummaryTts" && !options.wipeSummary) continue;
     const val = options[key];
     const def = DEFAULT_USER_OPTIONS[key];
     if (typeof def === "boolean") {

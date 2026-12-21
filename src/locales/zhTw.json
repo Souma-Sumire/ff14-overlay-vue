@@ -444,7 +444,22 @@
       "cancel": "取消",
       "copyActUrl": "複製使用此設定的 ACT 位址",
       "copyActSuccess": "已複製 ACT 位址",
-      "clearedRecords": "已清空記錄"
+      "clearedRecords": "已清空記錄",
+      "wipeSummary": "團滅摘要",
+      "wipeSummaryTts": "團滅摘要語音播報"
+    },
+    "wipeSummary": {
+      "downed": "{sec} 秒內 {downed} 人倒地。",
+      "downedByHit": "{sec} 秒內 {downed} 人倒地，其中 {victims} 人死於「{action}」。",
+      "downedByHitMit": "{sec} 秒內 {downed} 人倒地，其中 {victims} 人死於「{action}」（最少覆蓋 {mit} 個團減）。",
+      "downedByHitMitBaseline": "{sec} 秒內 {downed} 人倒地，其中 {victims} 人死於「{action}」（最少覆蓋 {mit} 個團減，本隊歷史中位數 {baseline} 個）。",
+      "collapse": "「{action}」先擊倒 {victims} 人，{sec} 秒內共 {total} 人倒地。",
+      "collapseDouble": "「{action}」先擊倒 {victims} 人（至少 {repeat} 人連吃兩次），{sec} 秒內共 {total} 人倒地。",
+      "terrain": "其中 {count} 人為地形殺。",
+      "ready": "預計已轉好：{list}。",
+      "readyItem": "{job}的「{skill}」",
+      "listSep": "、",
+      "close": "關閉"
     }
   },
   "keySkillTimer": {

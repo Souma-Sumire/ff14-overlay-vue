@@ -444,7 +444,22 @@
       "cancel": "キャンセル",
       "copyActUrl": "この設定でACT用URLをコピー",
       "copyActSuccess": "ACT用URLをコピーしました",
-      "clearedRecords": "履歴を消去しました"
+      "clearedRecords": "履歴を消去しました",
+      "wipeSummary": "ワイプ要約",
+      "wipeSummaryTts": "ワイプ要約の読み上げ"
+    },
+    "wipeSummary": {
+      "downed": "{sec}秒以内に{downed}人戦闘不能。",
+      "downedByHit": "{sec}秒以内に{downed}人戦闘不能、うち{victims}人が「{action}」で死亡。",
+      "downedByHitMit": "{sec}秒以内に{downed}人戦闘不能、うち{victims}人が「{action}」で死亡（全体軽減最小{mit}個）。",
+      "downedByHitMitBaseline": "{sec}秒以内に{downed}人戦闘不能、うち{victims}人が「{action}」で死亡（全体軽減最小{mit}個、過去中央値{baseline}個）。",
+      "collapse": "「{action}」でまず{victims}人が倒れ、{sec}秒以内に計{total}人が戦闘不能。",
+      "collapseDouble": "「{action}」でまず{victims}人が倒れ（少なくとも{repeat}人が連続被弾）、{sec}秒以内に計{total}人が戦闘不能。",
+      "terrain": "うち{count}人は落下・地形死。",
+      "ready": "使用可能見込み：{list}。",
+      "readyItem": "{job}の「{skill}」",
+      "listSep": "、",
+      "close": "閉じる"
     }
   },
   "keySkillTimer": {
