@@ -34,6 +34,8 @@ export interface KeigennUserOptions {
   statusCN: boolean;
   order: "unshift" | "push";
   anonymous: boolean;
+  wipeSummary: boolean;
+  wipeSummaryTts: boolean;
   lang: Lang;
 }
 
@@ -66,6 +68,8 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   statusCN: true, // status显示中文化
   order: "unshift", // 数据排列顺序
   anonymous: false, // 匿名模式（玩家名替换为职业名）
+  wipeSummary: false, // 团灭后显示一句本地摘要（默认关闭）
+  wipeSummaryTts: false, // 团灭摘要语音播报（默认关闭）
   lang: "zhCn", // 界面语言
 };
 

@@ -4,8 +4,11 @@ import type {
   EnginePersistentState,
   EnginePlayerSP,
   TrackedSkillMeta,
+  WipeEngineEvent,
 } from "@/modules/keigennLogEngine";
-import type { CombatDataEvent, Encounter } from "@/types/keigennRecord2";
+import type { WipeAnalysis, WipeHistoryPull } from "@/modules/wipeAnalyzer";
+import type { WipeSignalEvent } from "@/modules/wipeSummaryScheduler";
+import type { ColumnarEncounterData, CombatDataEvent, Encounter } from "@/types/keigennRecord2";
 import type { Lang } from "@/types/lang";
 import type {
   KeigennWorkerImportRequest,
@@ -48,6 +51,8 @@ import { useIndexedDB } from "@/composables/useIndexedDB";
 import { useLang } from "@/composables/useLang";
 import { trimColumnarData } from "@/modules/keigennColumnar";
 import { KeigennLogEngine } from "@/modules/keigennLogEngine";
+import { analyzeWipe, buildWipeSummaryParts } from "@/modules/wipeAnalyzer";
+import { WIPE_SUMMARY_MAX_LATENCY_MS, WipeSummaryScheduler } from "@/modules/wipeSummaryScheduler";
 import { keigennSkills } from "@/resources/keigennSkillResource";
 import { resetUserOptionsByKeys, useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
@@ -57,8 +62,18 @@ import {
   getSkillLayoutPreviewSkills,
   getSkillLayoutPreviewTargetId,
 } from "@/utils/keigennPreview";
-import { getCachedJobIconUrl } from "@/utils/keigennRecord2";
-import { addOverlayListener } from "../../cactbot/resources/overlay_plugin_api";
+import { compareSame } from "@/utils/compareSaveAction";
+import {
+  decodeColumnarRow,
+  getCachedJobIconUrl,
+  resolveRowKeySkills,
+} from "@/utils/keigennRecord2";
+import { tts } from "@/utils/tts";
+import {
+  addOverlayListener,
+  removeOverlayListener,
+} from "../../cactbot/resources/overlay_plugin_api";
+import type { EventMap } from "../../cactbot/types/event";
 
 const dev = useDev();
 const { t, setLang } = useLang();
@@ -137,6 +152,8 @@ watchEffect(() => {
 });
 
 onUnmounted(() => {
+  wipeScheduler.cancelAll();
+  wipeSummaryBar.value = null;
   document.documentElement.style.removeProperty(SCALE_CSS_VAR);
   combatSelectPopperObserver?.disconnect();
   clearScheduledStopCombatPersistence();
@@ -320,6 +337,132 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   return { entry, created: true };
 }
 
+// #region 团灭摘要（仅实时引擎；导入 Worker / 本地导入引擎 / 历史切换 / 测试数据均不触发）
+
+interface WipeSummaryView {
+  encounterKey: string;
+  analysis: WipeAnalysis;
+}
+
+const wipeSummaryBar = shallowRef<WipeSummaryView | null>(null);
+const wipeSummaryText = computed(() =>
+  wipeSummaryBar.value ? renderWipeSummaryText(wipeSummaryBar.value.analysis) : "",
+);
+
+function renderWipeSummaryText(a: WipeAnalysis): string {
+  const parts = buildWipeSummaryParts(a, { actionCN: userOptions.actionCN });
+  const sentences = parts.map((p) => {
+    const params: Record<string, string | number> = { ...p.params };
+    if (p.key === "ready") {
+      const sep = t("keigennRecord.wipeSummary.listSep");
+      const seenAnon = new Set<string>();
+      const items: string[] = [];
+      for (const s of a.readySkills) {
+        if (userOptions.anonymous) {
+          const anonKey = `${s.ownerJob}|${s.name}`;
+          if (seenAnon.has(anonKey)) continue;
+          seenAnon.add(anonKey);
+        }
+        const job =
+          !userOptions.anonymous && s.duplicateJob && s.ownerName
+            ? `${s.ownerJobName}(${s.ownerName})`
+            : s.ownerJobName;
+        items.push(t("keigennRecord.wipeSummary.readyItem", { job, skill: s.name }));
+      }
+      params.list = items.join(sep);
+    }
+    return t(`keigennRecord.wipeSummary.${p.key}`, params);
+  });
+  return sentences.join(userOptions.lang === "en" ? " " : "");
+}
+
+function analyzeWipeSignal(signal: WipeSignalEvent): WipeSummaryView | null {
+  // 只用信号绑定的场次与内存中的历史，不读取“当前场次”或用户选中的场次
+  const enc = signal.encounter;
+  const history: WipeHistoryPull[] = [];
+  for (const e of data.value) {
+    if (!e.columnar || e.key === signal.encounterKey || e.columnar === enc.builder.data) continue;
+    history.push({
+      key: e.key,
+      zoneName: e.zoneName,
+      data: e.columnar,
+      skillHistory: e.skillHistory,
+    });
+  }
+  const locale = userOptions.lang;
+  const analysis = analyzeWipe(
+    {
+      data: enc.builder.data,
+      skillHistory: enc.skillHistory,
+      wipeTime: signal.logTime,
+      zoneName: signal.zoneName,
+      encounterKey: signal.encounterKey,
+      tail: signal.tail,
+      history,
+    },
+    {
+      resolveKeySkills: (d, rowIdx, sh) =>
+        resolveRowKeySkills(decodeColumnarRow(d, rowIdx, locale), sh, locale),
+      actionGroupOf: compareSame,
+    },
+  );
+  if (!analysis) return null;
+  return {
+    encounterKey: signal.encounterKey,
+    analysis,
+  };
+}
+
+const wipeScheduler = new WipeSummaryScheduler<WipeSummaryView>({
+  now: () => performance.now(),
+  setTimer: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimer: (h) => window.clearTimeout(h as number),
+  enabled: () => userOptions.wipeSummary && !loading.value,
+  analyze: analyzeWipeSignal,
+  show: ({ result, latencyMs }) => {
+    const started = performance.now() - latencyMs;
+    wipeSummaryBar.value = result;
+    void nextTick(() => {
+      if (wipeSummaryBar.value !== result) return;
+      const elapsed = performance.now() - started;
+      if (elapsed > WIPE_SUMMARY_MAX_LATENCY_MS) {
+        dismissWipeSummary();
+        return;
+      }
+      if (dev.value) console.debug("[wipeSummary] DOM updated (ms)", Math.round(elapsed));
+    });
+  },
+  ttsEnabled: () => userOptions.wipeSummaryTts,
+  speak: async (result) => {
+    await nextTick();
+    if (
+      wipeSummaryBar.value === result &&
+      userOptions.wipeSummary &&
+      userOptions.wipeSummaryTts &&
+      !loading.value
+    )
+      await tts(renderWipeSummaryText(result.analysis));
+  },
+  onDrop: (key, reason) => {
+    if (dev.value) console.debug(`[wipeSummary] dropped ${key}: ${reason}`);
+  },
+});
+
+function handleEngineWipe(ev: WipeEngineEvent) {
+  if (
+    ev.kind === "cancel" ||
+    (ev.kind === "victory" && wipeSummaryBar.value?.encounterKey === ev.encounterKey)
+  )
+    dismissWipeSummary();
+  wipeScheduler.handle(ev);
+}
+
+function dismissWipeSummary() {
+  wipeSummaryBar.value = null;
+}
+
+// #endregion
+
 const engine = new KeigennLogEngine(
   trackedSkillsMeta,
   {
@@ -329,7 +472,11 @@ const engine = new KeigennLogEngine(
     lang: userOptions.lang,
   },
   {
+    onWipe: handleEngineWipe,
     onEncounterCreated(enc) {
+      // 下一把开始：作废旧场次的待显示摘要并收起摘要条
+      wipeScheduler.cancelAll();
+      wipeSummaryBar.value = null;
       const { entry } = ensureActiveEncounterEntry(enc);
       syncActiveEncounterHeader(enc, entry);
       const idx = data.value.indexOf(entry);
@@ -387,6 +534,17 @@ const engine = new KeigennLogEngine(
       scheduleStopCombatPersistence(target);
     },
   },
+);
+
+watch(
+  () => userOptions.wipeSummary,
+  (enabled) => {
+    engine.setWipeTrackingEnabled(enabled);
+    if (enabled) return;
+    wipeScheduler.cancelAll();
+    dismissWipeSummary();
+  },
+  { immediate: true, flush: "sync" },
 );
 
 watch(
@@ -577,6 +735,10 @@ async function loadEncounterDetail(index: number) {
 }
 
 watch(select, async (newVal) => {
+  if (data.value[newVal]?.key !== engine.getActiveEncounter().key) {
+    wipeScheduler.cancelAll();
+    dismissWipeSummary();
+  }
   await loadEncounterDetail(newVal);
 });
 
@@ -660,7 +822,26 @@ function handleWindowDismiss() {
   actCombatSelectRef.value?.blur();
 }
 
-onMounted(async () => {
+const onOverlayLog: EventMap["LogLine"] = (e) => engine.processLine(e.rawLine);
+const onOverlayParty: EventMap["PartyChanged"] = (e) => engine.setPartyFromOverlay(e.party);
+const onOverlayPlayer: EventMap["ChangePrimaryPlayer"] = (e) =>
+  engine.setPrimaryPlayerFromOverlay(e.charID);
+const onOverlayCombat: EventMap["CombatData"] = (event) => {
+  const e = event as CombatDataEvent;
+  if (e.isActive !== "true") return;
+  const active = engine.syncCombatDataFromOverlay(
+    e.Encounter?.CurrentZoneName,
+    e.Encounter?.duration || "00:00",
+  );
+  if (!active) return;
+  const { entry: target } = ensureActiveEncounterEntry(active);
+  syncActiveEncounterHeader(active, target);
+  const idx = data.value.indexOf(target);
+  if (idx !== -1) select.value = idx;
+  triggerRef(data);
+};
+
+onMounted(() => {
   window.addEventListener("keydown", handleGlobalKeydown);
   window.addEventListener("blur", handleWindowDismiss);
   document.documentElement.addEventListener("mouseleave", handleWindowDismiss);
@@ -675,31 +856,17 @@ onMounted(async () => {
 
   void loadStorage();
 
-  addOverlayListener("LogLine", (e) => {
-    engine.processLine(e.rawLine);
-  });
-  addOverlayListener("PartyChanged", (e) => {
-    engine.setPartyFromOverlay(e.party);
-  });
-  addOverlayListener("ChangePrimaryPlayer", (e) => {
-    engine.setPrimaryPlayerFromOverlay(e.charID);
-  });
-  addOverlayListener("CombatData", ((e: CombatDataEvent) => {
-    if (e.isActive !== "true") return;
-    const active = engine.syncCombatDataFromOverlay(
-      e.Encounter?.CurrentZoneName,
-      e.Encounter?.duration || "00:00",
-    );
-    if (!active) return;
-    const { entry: target } = ensureActiveEncounterEntry(active);
-    syncActiveEncounterHeader(active, target);
-    const idx = data.value.indexOf(target);
-    if (idx !== -1) select.value = idx;
-    triggerRef(data);
-  }) as any);
+  addOverlayListener("LogLine", onOverlayLog);
+  addOverlayListener("PartyChanged", onOverlayParty);
+  addOverlayListener("ChangePrimaryPlayer", onOverlayPlayer);
+  addOverlayListener("CombatData", onOverlayCombat);
 });
 
 onBeforeUnmount(() => {
+  removeOverlayListener("LogLine", onOverlayLog);
+  removeOverlayListener("PartyChanged", onOverlayParty);
+  removeOverlayListener("ChangePrimaryPlayer", onOverlayPlayer);
+  removeOverlayListener("CombatData", onOverlayCombat);
   window.removeEventListener("keydown", handleGlobalKeydown);
   window.removeEventListener("blur", handleWindowDismiss);
   document.documentElement.removeEventListener("mouseleave", handleWindowDismiss);
@@ -756,6 +923,8 @@ function clearAllFilters() {
 async function clearAllEncounters() {
   clearAllFilters();
   clearScheduledStopCombatPersistence();
+  wipeScheduler.reset();
+  wipeSummaryBar.value = null;
   engine.resetAll();
   select.value = 0;
   data.value = [createEmptyEncounter()];
@@ -849,6 +1018,8 @@ async function processLogFiles(files: FileList | null) {
   if (!files || files.length === 0) return;
 
   clearScheduledStopCombatPersistence();
+  wipeScheduler.reset();
+  wipeSummaryBar.value = null;
   beginLoading();
   const instance = ElLoading.service({
     fullscreen: true,
@@ -1292,6 +1463,8 @@ function buildActUrl(): string {
   if (userOptions.statusCN !== true) q.set("statusCN", "0");
   if (userOptions.order !== "unshift") q.set("order", userOptions.order);
   if (userOptions.anonymous) q.set("anonymous", "1");
+  if (userOptions.wipeSummary) q.set("wipeSummary", "1");
+  if (userOptions.wipeSummaryTts) q.set("wipeSummaryTts", "1");
   if (userOptions.lang !== "zhCn") q.set("lang", userOptions.lang);
   const qs = q.toString();
   return qs ? `${base}?${qs}` : base;
@@ -1338,6 +1511,24 @@ function handleWrapperContextmenu(e: MouseEvent) {
       class="hidden-file-input"
       @change="handleFileInputChange"
     />
+
+    <div
+      v-if="wipeSummaryBar && userOptions.wipeSummary && !userOptions.minimize"
+      class="wipe-summary-bar"
+      :class="`is-${wipeSummaryBar.analysis.confidence}`"
+      role="status"
+      :title="$t('keigennRecord.wipeSummary.title')"
+    >
+      <span class="wipe-summary-text">{{ wipeSummaryText }}</span>
+      <button
+        type="button"
+        class="wipe-summary-close"
+        :aria-label="$t('keigennRecord.wipeSummary.close')"
+        @click="dismissWipeSummary"
+      >
+        ×
+      </button>
+    </div>
 
     <div v-if="store.isBrowser && hasAnyEncounterData" class="browser-toolbar">
       <el-select
@@ -1754,6 +1945,25 @@ function handleWrapperContextmenu(e: MouseEvent) {
             </div>
             <div class="setting-row">
               <SettingLabel
+                :label="$t('keigennRecord.settings.wipeSummary')"
+                :hint="$t('keigennRecord.settings.wipeSummaryHint')"
+                :reset-keys="['wipeSummary']"
+              />
+              <input v-model="userOptions.wipeSummary" type="checkbox" />
+            </div>
+            <div class="setting-row">
+              <SettingLabel
+                :label="$t('keigennRecord.settings.wipeSummaryTts')"
+                :reset-keys="['wipeSummaryTts']"
+              />
+              <input
+                v-model="userOptions.wipeSummaryTts"
+                type="checkbox"
+                :disabled="!userOptions.wipeSummary"
+              />
+            </div>
+            <div class="setting-row">
+              <SettingLabel
                 :label="$t('keigennRecord.settings.actionCN')"
                 :reset-keys="['actionCN']"
               />
@@ -2022,6 +2232,66 @@ function handleWrapperContextmenu(e: MouseEvent) {
 </template>
 
 <style lang="scss" scoped>
+// 团灭摘要条：ACT CEF 字体规则（>=12px 整数字号、指定字体栈、不使用 antialiased）
+.wipe-summary-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  font-family:
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "PingFang SC",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 12px;
+  line-height: 18px;
+  color: #f2f4f8;
+  background: rgba(24, 26, 32, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 3px solid #d9a441;
+  user-select: text;
+
+  &.is-high {
+    border-left-color: #e0704a;
+  }
+
+  &.is-low {
+    border-left-color: #8a93a3;
+  }
+}
+
+.wipe-summary-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+  user-select: text;
+}
+
+.wipe-summary-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #c3c9d4;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+
+  &:hover {
+    color: #ffffff;
+  }
+}
+
 :global(html[data-route="keigennRecord2"] body) {
   background: transparent;
   padding: 0;
