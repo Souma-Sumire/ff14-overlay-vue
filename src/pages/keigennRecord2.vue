@@ -1081,7 +1081,7 @@ async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false
   if (cached) {
     setParsedLogCache(signature, cached);
     isLoadingLogFile.value = false;
-    const hasValid = cached.encounters.some((e) => (e.columnar?.count ?? 0) > 0);
+    const hasValid = cached.encounters.some((e) => (e.columnar?.nonHealCount ?? 0) > 0);
     if (!hasValid) {
       handleEmptyLogFile(entry, signature, autoFallback);
       return;
@@ -1094,7 +1094,7 @@ async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false
   try {
     const result = await runImportInWorker([file]);
     if (seq !== activeLogLoadSeq) return;
-    const hasValid = result.encounters.some((e) => (e.columnar?.count ?? 0) > 0);
+    const hasValid = result.encounters.some((e) => (e.columnar?.nonHealCount ?? 0) > 0);
     if (!hasValid) {
       isLoadingLogFile.value = false;
       handleEmptyLogFile(entry, signature, autoFallback);

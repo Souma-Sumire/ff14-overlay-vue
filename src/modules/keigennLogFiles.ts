@@ -1,7 +1,7 @@
 import { KeigennLogEngine, type EngineOptions } from "./keigennLogEngine";
 
 export const SMALL_LOG_BYTES = 16 * 1024 * 1024;
-const PROBE_CACHE_STORAGE_KEY = "keigenn-record-2-log-probe-cache";
+const PROBE_CACHE_STORAGE_KEY = "keigenn-record-2-log-probe-cache-v2";
 const PROBE_CACHE_LIMIT = 1000;
 
 export interface LocalLogFileEntry {
@@ -67,14 +67,17 @@ export function saveLogProbeCache(cache: Map<string, boolean>): void {
 export function hasActualCombatInText(text: string, options: EngineOptions): boolean {
   // KeigennLogEngine 仅在收到 260| 进战行后才会建立 activeCombat 并写入场次记录
   if (!text.includes("260|")) return false;
-  let hasRow = false;
+  let hasDamageRow = false;
   const probe = new KeigennLogEngine([], options, {
-    onRowAppended() {
-      hasRow = true;
+    onRowAppended(enc) {
+      if (enc.builder.data.nonHealCount > 0) hasDamageRow = true;
     },
   });
-  probe.processText(text, () => hasRow);
-  return hasRow || probe.getActiveEncountersAsEncounters().some((e) => (e.rowCount ?? 0) > 0);
+  probe.processText(text, () => hasDamageRow);
+  return (
+    hasDamageRow ||
+    probe.getActiveEncountersAsEncounters().some((e) => (e.columnar?.nonHealCount ?? 0) > 0)
+  );
 }
 
 export async function collectDirectoryHandleEntries(
