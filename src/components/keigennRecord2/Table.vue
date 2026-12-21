@@ -147,6 +147,7 @@ const contextMenuVisible = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
 const contextMenuRow = shallowRef<RowVO | null>(null);
+const contextMenuAction = ref("");
 
 const hoveredRow = shallowRef<RowVO | null>(null);
 const tooltipMode = ref<"amount" | "skills" | "death-recap" | "status" | null>(null);
@@ -180,8 +181,6 @@ const deathByTerrainText = computed(() =>
     source: t("keigennRecord.deathTerrain"),
   }),
 );
-const onlyThisPlayerText = computed(() => t("keigennRecord.onlyThisPlayer"));
-const restoreAllText = computed(() => t("keigennRecord.restoreAll"));
 const deathRecapText = computed(() => t("keigennRecord.deathRecap"));
 
 const totalRowCount = computed(() => props.view.count);
@@ -243,15 +242,7 @@ const visibleSlots = computed<VisibleSlot[]>(() => {
     const shieldPercent =
       row.currentHp <= 0 ? 0 : Math.max(0, Math.min(100, Number(row.shield) || 0));
     const shieldBar = Math.min(100 - hpPercent, shieldPercent);
-    let deathAction: string | undefined;
-    if (row.type === "death" && row.source !== "地形杀") {
-      const lethalIdx = findLethalRowIndexForDeath(d, physIndex);
-      if (lethalIdx >= 0) {
-        const cn = d.strings[d.actionCNStrIdxs[lethalIdx]!] ?? "";
-        const raw = d.strings[d.actionStrIdxs[lethalIdx]!] ?? "";
-        deathAction = (props.actionKey === "actionCN" ? cn || raw : raw || cn) || undefined;
-      }
-    }
+    const deathAction = getDeathAction(physIndex, row) || undefined;
     slots.push({
       slotKey: i % pSize,
       physIndex,
@@ -860,8 +851,8 @@ const targetOptions = computed(() => {
 });
 
 function filterByAction() {
-  if (contextMenuRow.value) {
-    const val = contextMenuRow.value[props.actionKey] as string;
+  if (contextMenuAction.value) {
+    const val = contextMenuAction.value;
     actionFilter.value = actionFilter.value === val ? "" : val;
     contextMenuVisible.value = false;
   }
@@ -880,6 +871,17 @@ function handleJobImgError(e: Event) {
   if (img.src !== EMPTY_IMAGE) {
     img.src = EMPTY_IMAGE;
   }
+}
+
+function getDeathAction(physIdx: number, row: RowVO): string {
+  if (row.type !== "death" || row.source === "地形杀") return "";
+  const d = props.columnar;
+  if (!d) return "";
+  const lethalIdx = findLethalRowIndexForDeath(d, physIdx);
+  if (lethalIdx < 0) return "";
+  const cn = d.strings[d.actionCNStrIdxs[lethalIdx]!] ?? "";
+  const raw = d.strings[d.actionStrIdxs[lethalIdx]!] ?? "";
+  return props.actionKey === "actionCN" ? cn || raw : raw || cn;
 }
 
 function getRowFlagText(rowData: RowVO): string {
@@ -970,10 +972,6 @@ function handleBodyClick(e: MouseEvent) {
   if (actionEl) {
     e.stopPropagation();
     const action = actionEl.dataset.action;
-    if (action === "only-this-player") {
-      targetFilter.value = targetFilter.value === rowData.targetId ? "" : rowData.targetId;
-      return;
-    }
     if (action === "pin-death-recap") {
       pinDeathRecap(rowData, physIdx, actionEl);
       return;
@@ -991,11 +989,11 @@ function handleBodyContextmenu(e: MouseEvent) {
   const entry = findRowEntryByEventTarget(e.target);
   if (!entry) return;
   const rowData = entry.row;
-  if (rowData.type === "death") {
-    contextMenuVisible.value = false;
-    return;
-  }
   contextMenuRow.value = rowData;
+  contextMenuAction.value =
+    rowData.type === "death"
+      ? getDeathAction(entry.physIdx, rowData)
+      : String(rowData[props.actionKey] ?? "");
   contextMenuX.value = Math.min(e.clientX, Math.max(8, window.innerWidth - 160));
   contextMenuY.value = Math.min(e.clientY, Math.max(8, window.innerHeight - 80));
   contextMenuVisible.value = true;
@@ -1191,13 +1189,6 @@ defineExpose({ scrollToBottom });
                   </div>
                   <div class="death-recap-right">
                     <span
-                      class="only-this-player-inline"
-                      :class="{ 'is-active': targetFilter === slot.row.targetId }"
-                      data-action="only-this-player"
-                    >
-                      {{ targetFilter === slot.row.targetId ? restoreAllText : onlyThisPlayerText }}
-                    </span>
-                    <span
                       class="death-recap-inline"
                       :data-row-index="slot.physIndex"
                       data-hover-mode="death-recap"
@@ -1389,14 +1380,14 @@ defineExpose({ scrollToBottom });
         :style="{ top: `${contextMenuY}px`, left: `${contextMenuX}px` }"
       >
         <ul>
-          <li @click="filterByAction">
+          <li v-if="contextMenuAction" @click="filterByAction">
             {{
-              actionFilter === (contextMenuRow?.[actionKey] ?? "")
+              actionFilter === contextMenuAction
                 ? t("keigennRecord.filter.action_cancel", {
-                    actionName: contextMenuRow?.[actionKey] ?? t("keigennRecord.this_skill"),
+                    actionName: contextMenuAction,
                   })
                 : t("keigennRecord.filter.action_only", {
-                    actionName: contextMenuRow?.[actionKey] ?? t("keigennRecord.this_skill"),
+                    actionName: contextMenuAction,
                   })
             }}
           </li>
@@ -1866,13 +1857,9 @@ defineExpose({ scrollToBottom });
   .table-container:not(.is-scrolling) &:hover {
     background: linear-gradient(90deg, rgba(185, 34, 34, 0.36) 0%, rgba(135, 24, 24, 0.26) 100%);
 
-    .only-this-player-inline {
-      color: #e4e9f0;
-      background: rgba(255, 255, 255, 0.1);
-    }
-
     .death-recap-inline {
       color: #ffd6d6;
+      background: rgba(255, 82, 82, 0.18);
     }
   }
 
@@ -1887,8 +1874,8 @@ defineExpose({ scrollToBottom });
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 0 4px 0 2px;
+  gap: 4px;
+  padding: 0 2px;
   overflow: hidden;
 }
 
@@ -1905,7 +1892,7 @@ defineExpose({ scrollToBottom });
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   color: #d6dbe3;
   white-space: nowrap;
   overflow: hidden;
@@ -1958,51 +1945,28 @@ defineExpose({ scrollToBottom });
   display: inline-flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 4px;
   z-index: 12;
 }
 
-.only-this-player-inline,
 .death-recap-inline {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   height: 18px;
   line-height: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid transparent;
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  color: #ffb4b4;
+  background: rgba(255, 82, 82, 0.12);
   transition:
     color 0.15s,
     background-color 0.15s,
     border-color 0.15s;
-}
-
-.only-this-player-inline {
-  padding: 0 6px;
-  border-radius: 3px;
-  border: 1px solid transparent;
-  color: #c4ccd8;
-  background: rgba(255, 255, 255, 0.08);
-
-  &.is-active {
-    color: #ffffff;
-    background: rgba(64, 158, 255, 0.28);
-    border-color: rgba(64, 158, 255, 0.55);
-  }
-
-  &:hover {
-    color: #ffffff !important;
-    background: rgba(255, 255, 255, 0.18) !important;
-  }
-}
-
-.death-recap-inline {
-  gap: 3px;
-  padding: 0 4px;
-  border-radius: 3px;
-  color: #ffb4b4;
-  background: transparent;
 
   .death-recap-icon {
     flex-shrink: 0;
@@ -2010,7 +1974,7 @@ defineExpose({ scrollToBottom });
 
   &:hover {
     color: #ffffff !important;
-    background: rgba(255, 82, 82, 0.18) !important;
+    background: rgba(255, 82, 82, 0.28) !important;
   }
 }
 
