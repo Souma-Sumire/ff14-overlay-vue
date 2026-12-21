@@ -53,11 +53,6 @@ export interface TrackedSkillMeta {
   minLevel: number;
 }
 
-export interface EngineOptions {
-  actionCN: boolean;
-  lang: Lang;
-}
-
 export interface EnginePlayerSP extends Player {
   timestamp: number;
 }
@@ -75,7 +70,7 @@ export interface EnginePersistentState {
   entitiesMap: Record<string, EngineEntityInfo>;
   partyEventParty: EnginePlayerSP[];
   rsvData: Record<number, string>;
-  zoneName: string;
+  zoneId?: number;
 }
 
 interface ActiveStatusEntry {
@@ -98,7 +93,6 @@ interface ActiveStatusEntry {
 interface ActiveEncounterState {
   key: string;
   zoneId?: number;
-  zoneName: string;
   durationMs: number;
   readonly duration: string;
   timestamp: number;
@@ -264,24 +258,19 @@ function langToCactbotLang(lang: Lang): CLang {
   return "cn";
 }
 
-export function resolveLocalizedZoneName(
-  zoneId: number | undefined,
-  fallback: string,
-  lang: Lang,
-): string {
-  if (!zoneId) return fallback;
+export function resolveLocalizedZoneName(zoneId: number | undefined, lang: Lang): string {
+  if (!zoneId) return "";
   const zoneInfo = ZoneInfo[zoneId];
-  if (!zoneInfo?.name) return fallback;
+  if (!zoneInfo?.name) return "";
   const cLang = langToCactbotLang(lang);
   const localized =
     zoneInfo.name[cLang] ?? zoneInfo.name.cn ?? `${zoneInfo.name.en} / ${zoneInfo.name.ja}`;
-  return localized && localized !== "Unknown" ? localized : fallback;
+  return localized && localized !== "Unknown" ? localized : "";
 }
 
 const rsvKeyPattern = /^_rsv_(\d+)_/;
 
 export class KeigennLogEngine {
-  private options: EngineOptions;
   private trackedSkillMinLevel = new Map<number, number>();
 
   // 时间戳分钟基准缓存（按字符码比对，零 slice）
@@ -301,7 +290,6 @@ export class KeigennLogEngine {
   private partyEventByIdNum = new Map<number, EnginePlayerSP>();
   private rsvData: Record<number, string> = {};
   private zoneId: number | undefined;
-  private zoneName = "";
   private isPvP = false;
   // 脱战后仍保留最近一场供读取，只有进行中的场次接收战斗记录。
   private activeCombat: ActiveEncounterState | undefined;
@@ -338,7 +326,6 @@ export class KeigennLogEngine {
 
   constructor(
     trackedSkills: TrackedSkillMeta[],
-    options: EngineOptions,
     callbacks?: {
       onEncounterCreated?: (enc: ActiveEncounterState) => void;
       onEncounterFinished?: (enc: ActiveEncounterState) => void;
@@ -346,7 +333,6 @@ export class KeigennLogEngine {
       onRowUpdated?: (enc: ActiveEncounterState) => void;
     },
   ) {
-    this.options = { ...options };
     this.onEncounterCreated = callbacks?.onEncounterCreated;
     this.onEncounterFinished = callbacks?.onEncounterFinished;
     this.onRowAppended = callbacks?.onRowAppended;
@@ -377,10 +363,6 @@ export class KeigennLogEngine {
     this.encounters.push(this.createEmptyActiveEncounter("init", -1));
   }
 
-  public updateOptions(partial: Partial<EngineOptions>) {
-    Object.assign(this.options, partial);
-  }
-
   public resetAll() {
     this.activeCombat = undefined;
     this.povId = "";
@@ -392,7 +374,6 @@ export class KeigennLogEngine {
     this.partyEventByIdNum.clear();
     this.rsvData = {};
     this.zoneId = undefined;
-    this.zoneName = "";
     this.isPvP = false;
     this.shieldByIdNum.clear();
     this.latestHpByIdNum.clear();
@@ -429,7 +410,7 @@ export class KeigennLogEngine {
       }
     }
     if (state.rsvData) this.rsvData = state.rsvData;
-    if (state.zoneName) this.zoneName = state.zoneName;
+    if (state.zoneId) this.zoneId = state.zoneId;
     this.invalidateJobCache();
   }
 
@@ -440,7 +421,7 @@ export class KeigennLogEngine {
       entitiesMap: this.entitiesMap,
       partyEventParty: this.partyEventParty,
       rsvData: this.rsvData,
-      zoneName: this.zoneName,
+      zoneId: this.zoneId,
     };
   }
 
@@ -463,12 +444,8 @@ export class KeigennLogEngine {
     this.invalidateJobCache();
   }
 
-  public syncCombatDataFromOverlay(zone: string | undefined, durationStr: string) {
+  public syncCombatDataFromOverlay(durationStr: string) {
     if (this.activeCombat) return null;
-    if (zone && zone !== this.zoneName) {
-      this.zoneId = undefined;
-      this.zoneName = zone;
-    }
 
     const parts = durationStr.split(":").map(Number);
     let durationMs = 0;
@@ -498,7 +475,6 @@ export class KeigennLogEngine {
 
     const active = this.encounters[0]!;
     active.zoneId = this.zoneId;
-    active.zoneName = this.zoneName;
     active.timestamp = startTime;
     active.durationMs = durationMs;
     active.key = key;
@@ -562,7 +538,6 @@ export class KeigennLogEngine {
       out.push({
         key: e.key,
         zoneId: e.zoneId,
-        zoneName: e.zoneName,
         duration: e.duration,
         timestamp: e.timestamp,
         formatVersion: 2,
@@ -622,7 +597,7 @@ export class KeigennLogEngine {
     this.lastCapturedResVersion = -1;
     return {
       key,
-      zoneName: "",
+      zoneId: undefined,
       durationMs: 0,
       get duration() {
         return formatTimeMs(this.durationMs);
@@ -1666,8 +1641,6 @@ export class KeigennLogEngine {
       if (n <= 3) return;
       const zoneId = parseHexRange(text, fStart[2]!, fEnd[2]!);
       this.zoneId = Number.isFinite(zoneId) && zoneId > 0 ? zoneId : undefined;
-      const rawZoneName = text.slice(fStart[3]!, fEnd[3]!);
-      this.zoneName = resolveLocalizedZoneName(this.zoneId, rawZoneName, this.options.lang);
       const zoneInfo = ZoneInfo[zoneId];
       this.isPvP = Boolean(zoneInfo && zoneInfo.contentType === ContentType.Pvp);
       this.carryCooldowns.clear();

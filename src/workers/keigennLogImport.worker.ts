@@ -1,8 +1,4 @@
-import type {
-  EngineOptions,
-  EnginePersistentState,
-  TrackedSkillMeta,
-} from "@/modules/keigennLogEngine";
+import type { EnginePersistentState, TrackedSkillMeta } from "@/modules/keigennLogEngine";
 import type { Encounter } from "@/types/keigennRecord2";
 import { collectColumnarTransferables } from "@/modules/keigennColumnar";
 import { KeigennLogEngine } from "@/modules/keigennLogEngine";
@@ -10,7 +6,6 @@ import { KeigennLogEngine } from "@/modules/keigennLogEngine";
 export interface KeigennWorkerImportRequest {
   id: number;
   files: File[];
-  options: EngineOptions;
   trackedSkills: TrackedSkillMeta[];
 }
 
@@ -22,9 +17,9 @@ export interface KeigennWorkerImportResponse {
 }
 
 self.onmessage = async (event: MessageEvent<KeigennWorkerImportRequest>) => {
-  const { id, files, options, trackedSkills } = event.data;
+  const { id, files, trackedSkills } = event.data;
   try {
-    const engine = new KeigennLogEngine(trackedSkills, options);
+    const engine = new KeigennLogEngine(trackedSkills);
     for (let i = 0; i < files.length; i++) {
       const text = await files[i]!.text();
       engine.processText(text);

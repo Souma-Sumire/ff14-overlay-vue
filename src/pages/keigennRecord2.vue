@@ -302,7 +302,7 @@ const STORAGE_KEYS = {
   ENTITIES_MAP: "keigenn-record-2-job-map",
   PARTY_EVENT: "keigenn-record-2-party-event-party",
   RSV_DATA: "souma-keigenn-record-2-rsv-data",
-  ZONE_NAME: "souma-keigenn-record-2-zone-name",
+  ZONE_ID: "souma-keigenn-record-2-zone-id",
   VERSION: "keigenn-record-2-data-version",
   METADATA_LIST: "keigenn-record-2-metadata-list",
 } as const;
@@ -329,7 +329,7 @@ const trackedSkillsMeta: TrackedSkillMeta[] = keigennSkills.map((s) => ({
 
 function createEmptyEncounter(key = "init", timestamp = -1): Encounter {
   return markRaw({
-    zoneName: "",
+    zoneId: undefined,
     duration: "00:00",
     key,
     timestamp,
@@ -387,7 +387,6 @@ function syncActiveEncounterHeader(
 ) {
   target.key = src.key;
   target.zoneId = src.zoneId;
-  target.zoneName = src.zoneName;
   target.duration = src.duration;
   target.timestamp = src.timestamp;
   target.formatVersion = 2;
@@ -425,7 +424,6 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   const entry: Encounter = markRaw({
     key: enc.key,
     zoneId: enc.zoneId,
-    zoneName: enc.zoneName,
     duration: enc.duration,
     timestamp: enc.timestamp,
     formatVersion: 2,
@@ -447,61 +445,43 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   return { entry, created: true };
 }
 
-const engine = new KeigennLogEngine(
-  trackedSkillsMeta,
-  {
-    actionCN: userOptions.actionCN,
-    lang: userOptions.lang,
+const engine = new KeigennLogEngine(trackedSkillsMeta, {
+  onEncounterCreated(enc) {
+    const { entry } = ensureActiveEncounterEntry(enc);
+    syncActiveEncounterHeader(enc, entry);
+    const idx = data.value.indexOf(entry);
+    if (idx !== -1) select.value = idx;
+    activeEncounterVersion.value++;
+    triggerRef(data);
   },
-  {
-    onEncounterCreated(enc) {
-      const { entry } = ensureActiveEncounterEntry(enc);
-      syncActiveEncounterHeader(enc, entry);
-      const idx = data.value.indexOf(entry);
-      if (idx !== -1) select.value = idx;
-      activeEncounterVersion.value++;
-      triggerRef(data);
-    },
-    onRowAppended(enc) {
-      const { entry: target, created } = ensureActiveEncounterEntry(enc);
-      const metadataChanged =
-        created || target.key !== enc.key || target.zoneName !== enc.zoneName || !target.columnar;
-      syncActiveEncounterHeader(enc, target);
-      if (metadataChanged) triggerRef(data);
-      scheduleLiveTableFlush();
-    },
-    onRowUpdated() {
-      scheduleLiveTableFlush(false);
-    },
-    onEncounterFinished(enc) {
-      if (enc.builder.data.count === 0) {
-        const emptyTarget = findActiveEncounterEntry(enc);
-        if (emptyTarget && emptyTarget.key !== "init") {
-          const removedIdx = data.value.indexOf(emptyTarget);
-          if (removedIdx !== -1) {
-            data.value.splice(removedIdx, 1);
-            if (data.value.length === 0) {
-              data.value = [createEmptyEncounter()];
-              select.value = 0;
-            } else if (select.value === removedIdx) {
-              select.value = isPush.value ? data.value.length - 1 : 0;
-            } else if (select.value > removedIdx) {
-              select.value--;
-            }
+  onRowAppended(enc) {
+    const { entry: target, created } = ensureActiveEncounterEntry(enc);
+    const metadataChanged =
+      created || target.key !== enc.key || target.zoneId !== enc.zoneId || !target.columnar;
+    syncActiveEncounterHeader(enc, target);
+    if (metadataChanged) triggerRef(data);
+    scheduleLiveTableFlush();
+  },
+  onRowUpdated() {
+    scheduleLiveTableFlush(false);
+  },
+  onEncounterFinished(enc) {
+    if (enc.builder.data.count === 0) {
+      const emptyTarget = findActiveEncounterEntry(enc);
+      if (emptyTarget && emptyTarget.key !== "init") {
+        const removedIdx = data.value.indexOf(emptyTarget);
+        if (removedIdx !== -1) {
+          data.value.splice(removedIdx, 1);
+          if (data.value.length === 0) {
+            data.value = [createEmptyEncounter()];
+            select.value = 0;
+          } else if (select.value === removedIdx) {
+            select.value = isPush.value ? data.value.length - 1 : 0;
+          } else if (select.value > removedIdx) {
+            select.value--;
           }
         }
-        if (liveFlushRafId !== null) {
-          cancelAnimationFrame(liveFlushRafId);
-          liveFlushRafId = null;
-          pendingLiveScroll = false;
-        }
-        activeEncounterVersion.value++;
-        triggerRef(data);
-        return;
       }
-
-      const target = ensureActiveEncounterEntry(enc).entry;
-      syncActiveEncounterHeader(enc, target);
       if (liveFlushRafId !== null) {
         cancelAnimationFrame(liveFlushRafId);
         liveFlushRafId = null;
@@ -509,13 +489,20 @@ const engine = new KeigennLogEngine(
       }
       activeEncounterVersion.value++;
       triggerRef(data);
-      scheduleStopCombatPersistence(target);
-    },
-  },
-);
+      return;
+    }
 
-watch([() => userOptions.actionCN, () => userOptions.lang], ([actionCN, lang]) => {
-  engine.updateOptions({ actionCN, lang });
+    const target = ensureActiveEncounterEntry(enc).entry;
+    syncActiveEncounterHeader(enc, target);
+    if (liveFlushRafId !== null) {
+      cancelAnimationFrame(liveFlushRafId);
+      liveFlushRafId = null;
+      pendingLiveScroll = false;
+    }
+    activeEncounterVersion.value++;
+    triggerRef(data);
+    scheduleStopCombatPersistence(target);
+  },
 });
 
 function loadStoredJson<T>(key: string, fallback: T): T {
@@ -558,7 +545,8 @@ function loadPersistentData() {
     }
     const partyEventParty = loadStoredJson(STORAGE_KEYS.PARTY_EVENT, [] as EnginePlayerSP[]);
     const rsvData = loadStoredJson(STORAGE_KEYS.RSV_DATA, {} as Record<number, string>);
-    const zoneName = localStorage.getItem(STORAGE_KEYS.ZONE_NAME) || "";
+    const rawZoneId = Number(localStorage.getItem(STORAGE_KEYS.ZONE_ID));
+    const zoneId = Number.isFinite(rawZoneId) && rawZoneId > 0 ? rawZoneId : undefined;
 
     engine.importPersistentState({
       povId,
@@ -566,7 +554,7 @@ function loadPersistentData() {
       entitiesMap,
       partyEventParty,
       rsvData,
-      zoneName,
+      zoneId,
     });
   } catch (e) {
     console.error("Failed to load persistent data:", e);
@@ -582,7 +570,7 @@ function savePersistentData(stateOverride?: EnginePersistentState) {
     localStorage.setItem(STORAGE_KEYS.ENTITIES_MAP, JSON.stringify(state.entitiesMap));
     localStorage.setItem(STORAGE_KEYS.PARTY_EVENT, JSON.stringify(state.partyEventParty));
     localStorage.setItem(STORAGE_KEYS.RSV_DATA, JSON.stringify(state.rsvData));
-    localStorage.setItem(STORAGE_KEYS.ZONE_NAME, state.zoneName);
+    localStorage.setItem(STORAGE_KEYS.ZONE_ID, state.zoneId ? String(state.zoneId) : "");
   } catch (e) {
     console.error("Failed to save persistent data:", e);
   }
@@ -599,7 +587,6 @@ function toStoredEncounter(encounter: Encounter): Encounter {
   return {
     key: raw.key,
     zoneId: raw.zoneId,
-    zoneName: raw.zoneName,
     duration: raw.duration,
     timestamp: raw.timestamp,
     formatVersion: 2,
@@ -847,10 +834,7 @@ onMounted(async () => {
   });
   addOverlayListener("CombatData", ((e: CombatDataEvent) => {
     if (e.isActive !== "true") return;
-    const active = engine.syncCombatDataFromOverlay(
-      e.Encounter?.CurrentZoneName,
-      e.Encounter?.duration || "00:00",
-    );
+    const active = engine.syncCombatDataFromOverlay(e.Encounter?.duration || "00:00");
     if (!active) return;
     const { entry: target } = ensureActiveEncounterEntry(active);
     syncActiveEncounterHeader(active, target);
@@ -893,7 +877,7 @@ function formatTimestamp(ms: number): string {
 function getEncounterLabel(encounter: Encounter): string {
   if (encounter.key === "init" || encounter.timestamp <= 0) return "";
   const timeText = `[${encounter.duration}] ${formatTimestamp(encounter.timestamp)}`;
-  const zoneName = resolveLocalizedZoneName(encounter.zoneId, encounter.zoneName, userOptions.lang);
+  const zoneName = resolveLocalizedZoneName(encounter.zoneId, userOptions.lang);
   return zoneName ? `${zoneName} - ${timeText}` : timeText;
 }
 
@@ -933,10 +917,7 @@ function runImportInWorker(fileList: File[]): Promise<{
 }> {
   if (typeof Worker === "undefined") {
     return (async () => {
-      const localEngine = new KeigennLogEngine(trackedSkillsMeta, {
-        actionCN: userOptions.actionCN,
-        lang: userOptions.lang,
-      });
+      const localEngine = new KeigennLogEngine(trackedSkillsMeta);
       for (let i = 0; i < fileList.length; i++) {
         localEngine.processText(await fileList[i]!.text());
       }
@@ -982,10 +963,6 @@ function runImportInWorker(fileList: File[]): Promise<{
     const payload: KeigennWorkerImportRequest = {
       id: reqId,
       files: fileList,
-      options: {
-        actionCN: userOptions.actionCN,
-        lang: userOptions.lang,
-      },
       trackedSkills: trackedSkillsMeta,
     };
     worker.postMessage(payload);
@@ -1193,14 +1170,7 @@ async function scanCurrentDirectory(
   try {
     const { entries } = await collectDirectoryHandleEntries(handle);
     if (seq !== folderScanSeq) return;
-    const result = await scanLocalLogEntries(
-      entries,
-      {
-        actionCN: userOptions.actionCN,
-        lang: userOptions.lang,
-      },
-      logProbeCache,
-    );
+    const result = await scanLocalLogEntries(entries, logProbeCache);
     saveLogProbeCache(logProbeCache);
     if (seq !== folderScanSeq) return;
 
@@ -1334,14 +1304,7 @@ async function handleFolderInputChange(e: Event) {
   const seq = ++folderScanSeq;
   isScanningFolder.value = true;
   try {
-    const result = await scanLocalLogEntries(
-      entries,
-      {
-        actionCN: userOptions.actionCN,
-        lang: userOptions.lang,
-      },
-      logProbeCache,
-    );
+    const result = await scanLocalLogEntries(entries, logProbeCache);
     saveLogProbeCache(logProbeCache);
     if (seq !== folderScanSeq) return;
     localLogFiles.value = result.logs;
@@ -1654,7 +1617,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
             <template v-if="hasAnyEncounterData">
               <el-option
                 v-for="i in data.length"
-                :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? data[i - 1]!.zoneName}-${userOptions.lang}`"
+                :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? ''}-${userOptions.lang}`"
                 :value="i - 1"
                 :label="getEncounterLabel(data[i - 1]!)"
               />
@@ -1758,7 +1721,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                 >
                   <el-option
                     v-for="i in data.length"
-                    :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? data[i - 1]!.zoneName}-${userOptions.lang}`"
+                    :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneId ?? ''}-${userOptions.lang}`"
                     :value="i - 1"
                     :label="getEncounterLabel(data[i - 1]!)"
                   />

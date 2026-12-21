@@ -231,7 +231,6 @@ export interface ColumnarEncounterData {
 export interface Encounter {
   key: string;
   zoneId?: number;
-  zoneName: string;
   duration: string;
   timestamp: number;
   formatVersion?: 2;

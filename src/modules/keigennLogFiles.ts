@@ -1,4 +1,4 @@
-import { KeigennLogEngine, type EngineOptions } from "./keigennLogEngine";
+import { KeigennLogEngine } from "./keigennLogEngine";
 
 export const SMALL_LOG_BYTES = 16 * 1024 * 1024;
 const PROBE_CACHE_STORAGE_KEY = "keigenn-record-2-log-probe-cache-v2";
@@ -64,11 +64,11 @@ export function saveLogProbeCache(cache: Map<string, boolean>): void {
   }
 }
 
-export function hasActualCombatInText(text: string, options: EngineOptions): boolean {
+export function hasActualCombatInText(text: string): boolean {
   // KeigennLogEngine 仅在收到 260| 进战行后才会建立 activeCombat 并写入场次记录
   if (!text.includes("260|")) return false;
   let hasDamageRow = false;
-  const probe = new KeigennLogEngine([], options, {
+  const probe = new KeigennLogEngine([], {
     onRowAppended(enc) {
       if (enc.builder.data.nonHealCount > 0) hasDamageRow = true;
     },
@@ -137,7 +137,6 @@ export function collectInputFolderEntries(files: FileList | File[]): {
 
 export async function scanLocalLogEntries(
   rawEntries: LocalLogFileEntry[],
-  options: EngineOptions,
   probeCache?: Map<string, boolean>,
 ): Promise<ScanLocalLogsResult> {
   const logs: LocalLogFileEntry[] = [];
@@ -170,7 +169,7 @@ export async function scanLocalLogEntries(
           continue;
         }
         const text = await file.text();
-        const hasCombat = hasActualCombatInText(text, options);
+        const hasCombat = hasActualCombatInText(text);
         probeCache?.set(cacheKey, hasCombat);
         if (!hasCombat) {
           filteredCount++;

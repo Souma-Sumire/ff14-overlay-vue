@@ -63,10 +63,7 @@ function effect(t: number, seq: string, hp: number, targetId = PLAYER, targetNam
 }
 
 function makeEngine() {
-  const engine = new KeigennLogEngine([], {
-    actionCN: true,
-    lang: "zhCn",
-  });
+  const engine = new KeigennLogEngine([]);
   engine.setPrimaryPlayerFromOverlay(0x10000001);
   engine.setPartyFromOverlay([
     { id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 },
@@ -142,11 +139,7 @@ describe("37 结算血量回填", () => {
 
   it("命中待结算行时触发 onRowUpdated，未命中时不触发", () => {
     let updates = 0;
-    const engine = new KeigennLogEngine(
-      [],
-      { actionCN: true, lang: "zhCn" },
-      { onRowUpdated: () => updates++ },
-    );
+    const engine = new KeigennLogEngine([], { onRowUpdated: () => updates++ });
     engine.setPrimaryPlayerFromOverlay(0x10000001);
     engine.setPartyFromOverlay([
       { id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 },
@@ -239,7 +232,7 @@ describe("战斗内的 AA 与 DoT 入库并打标", () => {
   });
 
   it("战斗前后的持续伤害和治疗不产生空场次，也不追加到已结束的场次", () => {
-    const engine = new KeigennLogEngine([], { actionCN: true, lang: "zhCn" });
+    const engine = new KeigennLogEngine([]);
     engine.setPrimaryPlayerFromOverlay(0x10000001);
     engine.processText(
       [tick(500, "DoT"), tick(600, "HoT"), `260|${ts(1000)}|1|1|hash`, tick(2200, "DoT")].join(
@@ -330,10 +323,7 @@ describe("统一基元与列式索引回归", () => {
 describe("JobResourceManager 统一追踪回归", () => {
   it("学者秘策免消耗并在死亡时清理秘策状态", () => {
     const schId = "10000003";
-    const engine = new KeigennLogEngine([], {
-      actionCN: true,
-      lang: "zhCn",
-    });
+    const engine = new KeigennLogEngine([]);
     engine.setPrimaryPlayerFromOverlay(0x10000003);
     engine.setPartyFromOverlay([{ id: schId, name: "SCH", inParty: true, job: 28, level: 100 }]);
     engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
@@ -372,10 +362,7 @@ describe("JobResourceManager 统一追踪回归", () => {
 
   it("绘灵涂层提前破碎触发 60s 冷却缩减事件", () => {
     const pctId = "10000004";
-    const engine = new KeigennLogEngine([{ id: 34685, minLevel: 10 }], {
-      actionCN: true,
-      lang: "zhCn",
-    });
+    const engine = new KeigennLogEngine([{ id: 34685, minLevel: 10 }]);
     engine.setPrimaryPlayerFromOverlay(0x10000004);
     engine.setPartyFromOverlay([{ id: pctId, name: "PCT", inParty: true, job: 42, level: 100 }]);
     engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
@@ -397,10 +384,7 @@ describe("JobResourceManager 统一追踪回归", () => {
 
   it("切职业后清理旧职业追踪状态", () => {
     const pid = "10000005";
-    const engine = new KeigennLogEngine([], {
-      actionCN: true,
-      lang: "zhCn",
-    });
+    const engine = new KeigennLogEngine([]);
     engine.setPrimaryPlayerFromOverlay(0x10000005);
     engine.setPartyFromOverlay([{ id: pid, name: "Player", inParty: true, job: 19, level: 100 }]);
     engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
