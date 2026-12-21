@@ -33,6 +33,8 @@ const { t, locale } = useLang();
 const store = useKeigennRecord2Store();
 const userOptions = store.userOptions;
 const settingsView = ref<"main" | "skill-sort">("main");
+// ACT CEF 实时缩放会重排整张表，拖动结束后再应用。
+const deferOverlayScale = Boolean(window.OverlayPluginApi);
 
 const LANG_OPTIONS: { value: Lang; label: string }[] = [
   { value: "zhCn", label: "简体中文" },
@@ -445,6 +447,7 @@ onUnmounted(() => {
             <SettingsRange
               option-key="scale"
               :label="$t('keigennRecord.settings.scale')"
+              :commit-on-change="deferOverlayScale"
               :min="0.6"
               :max="2"
               :step="0.05"

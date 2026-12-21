@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { KeigennUserOptions } from "@/store/keigennRecord2";
+import { computed, ref } from "vue";
 import { resetUserOptionsByKeys, useKeigennRecord2Store } from "@/store/keigennRecord2";
 
 type NumericOptionKey = {
   [Key in keyof KeigennUserOptions]: KeigennUserOptions[Key] extends number ? Key : never;
 }[keyof KeigennUserOptions];
 
-defineProps<{
+const props = defineProps<{
   optionKey: NumericOptionKey;
   label: string;
   min: number;
@@ -14,6 +15,7 @@ defineProps<{
   step?: number;
   digits?: number;
   suffix?: string;
+  commitOnChange?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -23,12 +25,34 @@ const emit = defineEmits<{
 }>();
 
 const store = useKeigennRecord2Store();
+const draft = ref<number>();
+const value = computed({
+  get: () => draft.value ?? store.userOptions[props.optionKey],
+  set: (next: number) => {
+    if (props.commitOnChange) {
+      draft.value = next;
+    } else {
+      store.userOptions[props.optionKey] = next;
+    }
+  },
+});
+
+function commitDraft() {
+  if (draft.value === undefined) return;
+  store.userOptions[props.optionKey] = draft.value;
+  draft.value = undefined;
+}
+
+function resetValue() {
+  draft.value = undefined;
+  resetUserOptionsByKeys(store.userOptions, [props.optionKey]);
+}
 </script>
 
 <template>
   <span class="setting-ctrl">
     <input
-      v-model.number="store.userOptions[optionKey]"
+      v-model.number="value"
       type="range"
       :aria-label="label"
       :min="min"
@@ -36,13 +60,12 @@ const store = useKeigennRecord2Store();
       :step="step"
       @pointerdown="emit('pointerdown', $event)"
       @input="emit('input', $event)"
+      @change="commitDraft"
       @blur="emit('blur', $event)"
-      @dblclick="resetUserOptionsByKeys(store.userOptions, [optionKey])"
+      @dblclick="resetValue"
     />
     <span class="setting-val">{{
-      (digits === undefined
-        ? store.userOptions[optionKey]
-        : Number(store.userOptions[optionKey]).toFixed(digits)) + (suffix ?? "")
+      (digits === undefined ? value : Number(value).toFixed(digits)) + (suffix ?? "")
     }}</span>
   </span>
 </template>
