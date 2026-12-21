@@ -7,7 +7,7 @@ import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import LanguageSwitcher from "@/components/common/LanguageSwitcher.vue";
 import WaymarkDisplay from "@/components/uisaveEditor/WaymarkDisplay.vue";
-import ZoneSelecter from "@/components/zoneSelecter.vue";
+import ZoneSelector from "@/components/ZoneSelector.vue";
 import {
   getMapIDByTerritoryType,
   getTerritoryTypeByMapID,
@@ -560,7 +560,7 @@ function onDragLeave() {
                 <span class="index-num">#{{ index + 1 }}</span>
                 <span class="map-id-text">{{ t("uisaveEditor.mapId", [waymark.regionID]) }}</span>
               </div>
-              <ZoneSelecter
+              <ZoneSelector
                 :select-zone="getTerritoryTypeByMapID(waymark.regionID).toString()"
                 :placeholder="t('uisaveEditor.zoneSelectPlaceholder')"
                 width="100%"

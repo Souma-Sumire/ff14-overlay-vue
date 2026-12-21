@@ -1,4 +1,4 @@
-import type { PPJSON, QueueArr, Slot, WayMarkObj } from "@/types/PostNamazu";
+import type { PPJSON, QueueArr, Slot, WayMarkObj } from "@/types/postNamazu";
 import { callOverlayHandler } from "../../cactbot/resources/overlay_plugin_api";
 import { getMapIDByTerritoryType } from "../resources/logic/contentFinderCondition";
 

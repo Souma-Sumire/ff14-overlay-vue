@@ -1,4 +1,4 @@
-import type { CooldownReduceCallback, ResourceTracker } from "@/types/JobResource";
+import type { CooldownReduceCallback, ResourceTracker } from "@/types/jobResource";
 
 export abstract class BaseTracker implements ResourceTracker {
   protected playerIds: Set<string> = new Set();

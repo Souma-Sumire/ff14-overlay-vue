@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { EventMap } from "../../cactbot/types/event";
-import type { TeamWatchMemberView, TeamWatchSkillView } from "@/types/teamWatchTypes";
+import type { TeamWatchMemberView, TeamWatchSkillView } from "@/types/teamWatch";
 import { useUrlSearchParams } from "@vueuse/core";
 import { ElMessage } from "element-plus";
 import { useDemo } from "@/composables/useDemo";
 import { useDev } from "@/composables/useDev";
-import { useTeamWatchStore } from "@/store/teamWatchStore";
+import { useTeamWatchStore } from "@/store/teamWatch";
 import { copyToClipboard } from "@/utils/clipboard";
 import { doTextCommand } from "@/utils/postNamazu";
 import { handleImgError } from "@/utils/xivapi";

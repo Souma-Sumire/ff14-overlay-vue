@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { QueueArr } from "@/types/PostNamazu";
+import type { QueueArr } from "@/types/postNamazu";
 import { doQueueActions } from "@/utils/postNamazu";
 import NetRegexes from "../../cactbot/resources/netregexes";
 import { addOverlayListener, callOverlayHandler } from "../../cactbot/resources/overlay_plugin_api";

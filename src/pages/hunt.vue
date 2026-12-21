@@ -2,7 +2,7 @@
 import type { EventMap } from "cactbot/types/event";
 import type { MessageBoxInputData } from "element-plus";
 import type { HuntEntry } from "../../cactbot/resources/hunt";
-import type { WayMarkObj } from "@/types/PostNamazu";
+import type { WayMarkObj } from "@/types/postNamazu";
 import { ElMessage, ElMessageBox, ElNotification } from "element-plus";
 import LZString from "lz-string";
 import { useDev } from "@/composables/useDev";

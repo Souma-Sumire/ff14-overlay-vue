@@ -5,7 +5,7 @@ import type {
   TeamWatchMemberView,
   TeamWatchSkillView,
   TeamWatchStorageData,
-} from "@/types/teamWatchTypes";
+} from "@/types/teamWatch";
 import { defineStore } from "pinia";
 import { computed, reactive, ref, watch } from "vue";
 import { JobResourceManager } from "@/modules/jobResourceTracker";

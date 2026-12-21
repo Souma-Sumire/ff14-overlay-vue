@@ -16,7 +16,7 @@ import {
 import { ElMessage } from "element-plus";
 import { useI18n } from "vue-i18n";
 import WaymarkDisplay from "@/components/uisaveEditor/WaymarkDisplay.vue";
-import ZoneSelecter from "@/components/zoneSelecter.vue";
+import ZoneSelector from "@/components/ZoneSelector.vue";
 import { useDev } from "@/composables/useDev";
 import { useIndexedDB } from "@/composables/useIndexedDB";
 import { getCactbotLocaleMessage, getLocaleMessage } from "@/composables/useLang";
@@ -397,7 +397,7 @@ onMounted(() => {
             @click="macroStore.positioning()"
           />
         </el-tooltip>
-        <ZoneSelecter v-model:select-zone="macroStore.selectZone" />
+        <ZoneSelector v-model:select-zone="macroStore.selectZone" />
 
         <div class="fast-entrance-group">
           <el-button
@@ -825,7 +825,7 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-@import "@/css/ffxiv-axis-font-icons.css";
+@import "@/styles/ffxiv-axis-font-icons.css";
 
 $main-font:
   "FFXIV", "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",

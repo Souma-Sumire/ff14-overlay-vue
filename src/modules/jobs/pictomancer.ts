@@ -1,4 +1,4 @@
-import type { CooldownReduceCallback } from "@/types/JobResource";
+import type { CooldownReduceCallback } from "@/types/jobResource";
 import { parseActTimestampMs } from "@/utils/time";
 import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";

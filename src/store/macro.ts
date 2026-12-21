@@ -1,7 +1,7 @@
 import type { MessageBoxInputData } from "element-plus";
 import type { Lang } from "@/types/lang";
 import type { MacroInfoMacro, MacroInfoPlace } from "@/types/macro";
-import type { QueueArr, Slot, WayMarkObj } from "@/types/PostNamazu";
+import type { QueueArr, Slot, WayMarkObj } from "@/types/postNamazu";
 import { useStorage, useToggle } from "@vueuse/core";
 import { ElInputNumber, ElMessage, ElMessageBox } from "element-plus";
 import { defineStore } from "pinia";

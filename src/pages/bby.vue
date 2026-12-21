@@ -4,7 +4,7 @@ import { useDev } from "@/composables/useDev";
 import { useIndexedDB } from "@/composables/useIndexedDB";
 import { useWebSocket } from "@/composables/useWebSocket";
 import { worlds as world } from "@/resources/generated/worlds";
-import type { WayMarkObj } from "@/types/PostNamazu";
+import type { WayMarkObj } from "@/types/postNamazu";
 import Util from "@/utils/util";
 import { ElNotification } from "element-plus";
 import { computed, onMounted, onUnmounted, ref, toRaw } from "vue";

@@ -19,7 +19,7 @@ import {
   TEAM_WATCH_EMPTY_ACTIONS,
   TEAM_WATCH_WATCH_ACTIONS_DEFAULT,
 } from "@/resources/teamWatchResource";
-import { useTeamWatchStore } from "@/store/teamWatchStore";
+import { useTeamWatchStore } from "@/store/teamWatch";
 import { copyToClipboard } from "@/utils/clipboard";
 import { idToSrc, parseDynamicValue } from "@/utils/dynamicValue";
 import Util from "@/utils/util";

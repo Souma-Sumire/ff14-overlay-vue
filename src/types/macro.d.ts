@@ -1,4 +1,4 @@
-import type { WayMarkObj } from "./PostNamazu";
+import type { WayMarkObj } from "./postNamazu";
 
 interface Macro {
   Name: string;

@@ -40,7 +40,7 @@ import {
 } from "vue";
 import { useDebounceFn, useLocalStorage, useResizeObserver } from "@vueuse/core";
 import CommonThemeToggle from "@/components/common/ThemeToggle.vue";
-import ZoneSelecter from "@/components/zoneSelecter.vue";
+import ZoneSelector from "@/components/ZoneSelector.vue";
 import {
   ElButton,
   ElCheckbox,
@@ -1203,7 +1203,7 @@ init();
               size="default"
               class="filter-input"
             />
-            <ZoneSelecter
+            <ZoneSelector
               v-model:select-zone="selectedZoneId"
               placeholder="筛选地图"
               size="default"
@@ -1508,7 +1508,7 @@ init();
                   : 'meta-zone'
               "
             >
-              <ZoneSelecter
+              <ZoneSelector
                 v-model:select-zone="currentTimelineEditing.condition.zoneID"
                 size="default"
                 width="100%"

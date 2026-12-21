@@ -1,5 +1,5 @@
 import type { JobResourceManager } from "@/modules/jobResourceTracker";
-import type { TeamWatchActionMeta, TeamWatchSkillView } from "@/types/teamWatchTypes";
+import type { TeamWatchActionMeta, TeamWatchSkillView } from "@/types/teamWatch";
 import { resolveJobResourceActionCost } from "@/resources/jobResourceActionCost";
 import { compareSame, normalizeUpgradeActionId } from "@/utils/compareSaveAction";
 import Util from "@/utils/util";

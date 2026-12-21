@@ -1,4 +1,4 @@
-import type { TeamWatchActionMetaRaw, TeamWatchStorageData } from "@/types/teamWatchTypes";
+import type { TeamWatchActionMetaRaw, TeamWatchStorageData } from "@/types/teamWatch";
 import "@/resources/globalSkills";
 import {
   getActionIconId,

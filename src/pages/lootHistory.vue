@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { DisplayFilterMode } from "@/components/loot-history/LootDisplayFilterSegmented.vue";
-import type { LootParserLocale } from "@/constants/lootParserLocale";
+import type { DisplayFilterMode } from "@/components/lootHistory/LootDisplayFilterSegmented.vue";
+import type { LootParserLocale } from "@/utils/lootParserLocale";
 import type { BisConfig } from "@/utils/bisUtils";
 import type { LootRecord, RollInfo } from "@/utils/lootParser";
 import {
@@ -58,17 +58,17 @@ import {
   triggerRef,
   watch,
 } from "vue";
-import BisAllocator from "@/components/loot-history/BisAllocator.vue";
-import LootStatisticsPanel from "@/components/loot-history/charts/LootStatisticsPanel.vue";
-import LootDisplayFilterSegmented from "@/components/loot-history/LootDisplayFilterSegmented.vue";
-import LootPlayerRoll from "@/components/loot-history/LootPlayerRoll.vue";
-import LootSortSegmented from "@/components/loot-history/LootSortSegmented.vue";
-import PlayerDisplay from "@/components/loot-history/PlayerDisplay.vue";
-import RoleSetupItem from "@/components/loot-history/RoleSetupItem.vue";
-import SummaryItemTags from "@/components/loot-history/SummaryItemTags.vue";
+import BisAllocator from "@/components/lootHistory/BisAllocator.vue";
+import LootStatisticsPanel from "@/components/lootHistory/charts/LootStatisticsPanel.vue";
+import LootDisplayFilterSegmented from "@/components/lootHistory/LootDisplayFilterSegmented.vue";
+import LootPlayerRoll from "@/components/lootHistory/LootPlayerRoll.vue";
+import LootSortSegmented from "@/components/lootHistory/LootSortSegmented.vue";
+import PlayerDisplay from "@/components/lootHistory/PlayerDisplay.vue";
+import RoleSetupItem from "@/components/lootHistory/RoleSetupItem.vue";
+import SummaryItemTags from "@/components/lootHistory/SummaryItemTags.vue";
 import { useIndexedDB } from "@/composables/useIndexedDB";
 import { useLang } from "@/composables/useLang";
-import { resolveLootParserLocale } from "@/constants/lootParserLocale";
+import { resolveLootParserLocale } from "@/utils/lootParserLocale";
 import { DEFAULT_ROWS, isBisItem, isPlayerComplete, LAYER_CONFIG } from "@/utils/bisUtils";
 import {
   DROP_ORDER,

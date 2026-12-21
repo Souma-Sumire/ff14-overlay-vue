@@ -299,7 +299,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-@import url(../css/ffxiv-axis-font-icons.css);
+@import url(../styles/ffxiv-axis-font-icons.css);
 
 .xiv,
 .ffxiv {

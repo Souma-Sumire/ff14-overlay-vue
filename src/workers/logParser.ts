@@ -1,6 +1,6 @@
-import type { LootParserLocale } from "@/constants/lootParserLocale";
+import type { LootParserLocale } from "@/utils/lootParserLocale";
 import type { LootRecord, RollInfo } from "@/utils/lootParser";
-import { DEFAULT_LOOT_PARSER_LOCALE } from "@/constants/lootParserLocale";
+import { DEFAULT_LOOT_PARSER_LOCALE } from "@/utils/lootParserLocale";
 import { sanitizeItemName, sanitizePlayerName } from "@/utils/lootParser";
 
 interface ParserLocaleConfig {

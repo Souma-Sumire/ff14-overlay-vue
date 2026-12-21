@@ -1,4 +1,4 @@
-import type { CooldownReduceCallback, ResourceTracker } from "@/types/JobResource";
+import type { CooldownReduceCallback, ResourceTracker } from "@/types/jobResource";
 import type { SkillResourceSnapshot } from "@/types/keigennRecord2";
 import { DarkKnightTracker } from "./jobs/darkKnight";
 import { PaladinTracker } from "./jobs/paladin";

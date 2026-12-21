@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import README from "@/common/markdown/timeline.md";
+import README from "@/assets/markdown/timeline.md";
 </script>
 
 <template>
