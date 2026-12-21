@@ -7,6 +7,7 @@ defineProps<{
   options: { label: string; value: string; fullLabel?: string }[];
   placeholder: string;
   width: string;
+  monospace?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -35,7 +36,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="header-filter" :class="{ 'is-active': Boolean(modelValue) }">
+  <div
+    class="header-filter"
+    :class="{ 'is-active': Boolean(modelValue), 'is-monospace': monospace }"
+  >
     <ElSelect
       ref="selectRef"
       :model-value="modelValue"
@@ -45,7 +49,9 @@ onBeforeUnmount(() => {
       :offset="2"
       :style="`width:${width}`"
       :teleported="true"
-      popper-class="keigenn-header-select-popper"
+      :popper-class="
+        monospace ? 'keigenn-header-select-popper is-monospace' : 'keigenn-header-select-popper'
+      "
       @change="handleChange"
     >
       <ElOption
@@ -128,6 +134,13 @@ onBeforeUnmount(() => {
       font-weight: 600;
     }
   }
+
+  &.is-monospace.is-active :deep(.el-select__placeholder) {
+    // 西文等宽字体在前保证英文职业缩写等宽，中文回退微软雅黑避免 ACT CEF 点阵退化
+    font-family:
+      Consolas, SFMono-Regular, Menlo, Monaco, "Liberation Mono", "Courier New",
+      "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", monospace;
+  }
 }
 </style>
 
@@ -135,6 +148,12 @@ onBeforeUnmount(() => {
 .keigenn-header-select-popper {
   .el-select-dropdown {
     zoom: var(--keigenn-record2-scale, 1) !important;
+  }
+
+  &.is-monospace .el-select-dropdown__item {
+    font-family:
+      Consolas, SFMono-Regular, Menlo, Monaco, "Liberation Mono", "Courier New",
+      "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", monospace;
   }
 }
 </style>

@@ -56,7 +56,7 @@ const actionFilter = defineModel<string>("actionFilter", { required: true });
 const targetFilter = defineModel<string>("targetFilter", { required: true });
 
 const ACTION_WIDTH_STORAGE_KEY = "keigenn-record-2-action-width";
-const DEFAULT_NARROW_ACTION_WIDTH = 76;
+const DEFAULT_NARROW_ACTION_WIDTH = 88;
 const ROW_HEIGHT = 28;
 const HEADER_HEIGHT = 24;
 const OVERSCAN = 4;
@@ -1110,6 +1110,7 @@ defineExpose({ scrollToBottom });
               :options="targetOptions"
               :placeholder="t('keigennRecord.target')"
               :width="isWide ? '4.4em' : '3.4em'"
+              monospace
               @update="(v: string) => (targetFilter = v)"
             />
           </div>
@@ -1236,7 +1237,7 @@ defineExpose({ scrollToBottom });
                     <div
                       v-if="userOptions.showTargetHpBar && slot.row.maxHp > 0"
                       class="target-hp-bar"
-                      :class="`cj${userOptions.iconType}`"
+                      :class="{ 'is-text-target': !slot.jobIconSrc }"
                     >
                       <div
                         class="hp-segment"
@@ -1988,6 +1989,10 @@ defineExpose({ scrollToBottom });
   }
 
   .alt-text {
+    // 西文等宽字体在前保证英文职业缩写等宽，中文回退微软雅黑避免 ACT CEF 点阵退化
+    font-family:
+      Consolas, SFMono-Regular, Menlo, Monaco, "Liberation Mono", "Courier New",
+      "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", monospace;
     font-size: 12px;
     line-height: 1.2;
     white-space: nowrap;
@@ -2022,7 +2027,7 @@ defineExpose({ scrollToBottom });
 
   &.has-hp-bar {
     flex-direction: column;
-    gap: 1px;
+    padding-bottom: 3px;
 
     .has-duplicate {
       right: 2px;
@@ -2032,43 +2037,44 @@ defineExpose({ scrollToBottom });
     .jobIcon {
       width: 22px;
       height: 22px;
+      left: auto;
+      right: auto;
 
       &.cj1 {
-        top: 0;
+        top: 1px;
+      }
+
+      &.cj2 {
+        width: 20px;
+        height: 20px;
+        top: 1px;
       }
 
       &.cj3 {
-        width: 26px;
-        height: 23px;
-        top: 0;
+        width: 32px;
+        height: 28px;
+        margin: -3px 0 -2px;
+        top: 1px;
       }
     }
   }
 
   .target-hp-bar {
-    position: relative;
-    width: 20px;
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    z-index: 1;
+    width: 18px;
     height: 2px;
+    transform: translateX(-50%);
     border-radius: 1px;
     background: rgba(255, 255, 255, 0.12);
     overflow: hidden;
     display: flex;
     flex-shrink: 0;
 
-    &.cj1 {
-      left: -2px;
-    }
-
-    &.cj2 {
-      right: 4px;
-    }
-
-    &.cj3 {
+    &.is-text-target {
       width: 24px;
-    }
-
-    &.cj4 {
-      right: 2px;
     }
 
     .hp-segment {
