@@ -348,6 +348,7 @@
     "deathTerrain": "落下・地形",
     "deathByTerrain": "は{source}で倒れた！",
     "deathBySource": "は{source}に倒された！",
+    "deathBySourceAction": "は{source}の「{action}」に倒された！",
     "overkillDiff": "超過 {amount}",
     "recapMaxHp": "最大HP {hp}",
     "recapNoRecords": "直前20秒間の記録なし",

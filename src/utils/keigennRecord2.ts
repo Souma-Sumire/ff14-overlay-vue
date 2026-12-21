@@ -17,6 +17,7 @@ import {
 } from "@/modules/jobResourceTracker";
 import {
   EFFECT_CODE_TO_VALUE,
+  INVINCIBLE_STATUS_IDS,
   KEIGENN_STRIDE,
   ROW_FLAG_PVP,
   STATUS_FLAG_POV,
@@ -473,18 +474,11 @@ export function resolveRowKeySkills(
   return [];
 }
 
-export const invincibleEffect = [
-  Number(409).toString(16).toUpperCase(), // 死斗
-  Number(810).toString(16).toUpperCase(), // 行尸走肉
-  Number(811).toString(16).toUpperCase(), // 死而不僵
-  Number(1836).toString(16).toUpperCase(), // 超火流星
-];
-
 export function isLethal(row: RowVO): boolean {
   // 2%血量以下才算，因为有时候伤害判定的瞬间如果有奶（自动回血？）导致没死，会误报为致死攻击。
   return (
     row.currentHp - row.amount < -row.maxHp * 0.02 &&
-    !row.keigenns.some((k) => invincibleEffect.includes(k.effectId))
+    !row.keigenns.some((k) => INVINCIBLE_STATUS_IDS.has(Number.parseInt(k.effectId, 16)))
   );
 }
 

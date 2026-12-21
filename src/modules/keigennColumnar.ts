@@ -582,3 +582,81 @@ export function findLastRowIndexBeforeDeath(
   }
   return -1;
 }
+
+// 死斗 / 行尸走肉 / 死而不僵 / 超火流星：无结算血量回填时避免误判为致死伤害
+export const INVINCIBLE_STATUS_IDS = new Set([409, 810, 811, 1836]);
+const LETHAL_LOOKBACK_MS = 4000;
+
+function hasInvincibleStatus(data: ColumnarEncounterData, rowIdx: number): boolean {
+  const offset = data.keigennOffsets[rowIdx]!;
+  const count = data.keigennCounts[rowIdx]!;
+  const buf = data.keigennBuf;
+  for (let i = 0; i < count; i++) {
+    const base = (offset + i) * KEIGENN_STRIDE;
+    if (buf[base + 4]! === 0) continue;
+    if (INVINCIBLE_STATUS_IDS.has(buf[base]!)) return true;
+  }
+  return false;
+}
+
+/** 在列式时间轴中查找死亡行对应的致死伤害行索引（地形杀或找不到时返回 -1） */
+export function findLethalRowIndexForDeath(
+  data: ColumnarEncounterData,
+  deathRowIdx: number,
+): number {
+  if (deathRowIdx < 0 || deathRowIdx >= data.count) return -1;
+  const actionCN = data.strings[data.actionCNStrIdxs[deathRowIdx]!] ?? "";
+  if (actionCN === "地形杀") return -1;
+
+  const actorId = data.actors[data.actorIdxs[deathRowIdx]!]?.id ?? "";
+  const deathTs = data.timestamps[deathRowIdx]!;
+  const deathSource = data.strings[data.sourceStrIdxs[deathRowIdx]!] ?? "";
+  const fromTs = deathTs - LETHAL_LOOKBACK_MS;
+
+  let confirmedCrossSource = -1;
+  let inferredSameSource = -1;
+  let inferredCrossSource = -1;
+
+  for (let r = deathRowIdx - 1; r >= 0; r--) {
+    const ts = data.timestamps[r]!;
+    if (ts < fromTs) break;
+    if (ts > deathTs) continue;
+    if ((data.actors[data.actorIdxs[r]!]?.id ?? "") !== actorId) continue;
+
+    const meta = data.metaPacked[r]!;
+    const flags = unpackRowFlags(meta);
+    if (flags & (ROW_FLAG_HEAL | ROW_FLAG_DEATH)) continue;
+    const effect = unpackEffectCode(meta);
+    if (effect === EFFECT_HEAL || effect === EFFECT_DEATH || effect === EFFECT_DODGE) continue;
+
+    const settledHp = data.settledHps[r]!;
+    const isZeroSettled = settledHp === 0;
+    const isInstantDeath = effect === EFFECT_INSTANT_DEATH;
+    const hitSource = data.strings[data.sourceStrIdxs[r]!] ?? "";
+    const sourceMatch = !deathSource || !hitSource || deathSource === hitSource;
+
+    if (isZeroSettled || isInstantDeath) {
+      if (sourceMatch) return r;
+      if (confirmedCrossSource < 0) confirmedCrossSource = r;
+      continue;
+    }
+
+    // 24 行 DoT 无 37 回填，或 37 缺失/迟到时，基于受击前后血量兜底
+    if (
+      settledHp < 0 &&
+      data.amounts[r]! > 0 &&
+      data.currentHps[r]! - data.amounts[r]! <= 0 &&
+      !hasInvincibleStatus(data, r)
+    ) {
+      if (sourceMatch) {
+        if (inferredSameSource < 0) inferredSameSource = r;
+      } else if (inferredCrossSource < 0) {
+        inferredCrossSource = r;
+      }
+    }
+  }
+
+  if (confirmedCrossSource >= 0) return confirmedCrossSource;
+  if (inferredSameSource >= 0) return inferredSameSource;
+  return inferredCrossSource;
+}

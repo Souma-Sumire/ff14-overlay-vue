@@ -348,6 +348,7 @@
     "deathTerrain": "地形杀",
     "deathByTerrain": "因 {source} 倒下了！",
     "deathBySource": "被 {source} 做掉了！",
+    "deathBySourceAction": "被 {source} 的「{action}」做掉了！",
     "overkillDiff": "差 {amount}",
     "recapMaxHp": "最大HP {hp}",
     "recapNoRecords": "死前 20s 内无承伤或治疗记录",

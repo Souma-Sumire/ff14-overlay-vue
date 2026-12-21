@@ -26,6 +26,7 @@ import { useLang } from "@/composables/useLang";
 import {
   collectDeathRecapRowIndices,
   findLastRowIndexBeforeDeath,
+  findLethalRowIndexForDeath,
   ROW_FLAG_PVP,
   unpackRowFlags,
 } from "@/modules/keigennColumnar";
@@ -67,6 +68,7 @@ interface VisibleSlot {
   slotKey: number;
   physIndex: number;
   top: number;
+  deathAction?: string;
   row: RowVO;
   preCalculated: RowPreCalculated;
   jobIconSrc: string;
@@ -241,10 +243,20 @@ const visibleSlots = computed<VisibleSlot[]>(() => {
     const shieldPercent =
       row.currentHp <= 0 ? 0 : Math.max(0, Math.min(100, Number(row.shield) || 0));
     const shieldBar = Math.min(100 - hpPercent, shieldPercent);
+    let deathAction: string | undefined;
+    if (row.type === "death" && row.source !== "地形杀") {
+      const lethalIdx = findLethalRowIndexForDeath(d, physIndex);
+      if (lethalIdx >= 0) {
+        const cn = d.strings[d.actionCNStrIdxs[lethalIdx]!] ?? "";
+        const raw = d.strings[d.actionStrIdxs[lethalIdx]!] ?? "";
+        deathAction = (props.actionKey === "actionCN" ? cn || raw : raw || cn) || undefined;
+      }
+    }
     slots.push({
       slotKey: i % pSize,
       physIndex,
       top: i * ROW_HEIGHT,
+      deathAction,
       row,
       preCalculated,
       jobIconSrc,
@@ -1169,7 +1181,12 @@ defineExpose({ scrollToBottom });
                     <span class="death-cause">{{
                       slot.row.source === "地形杀"
                         ? deathByTerrainText
-                        : t("keigennRecord.deathBySource", { source: slot.row.source })
+                        : slot.deathAction
+                          ? t("keigennRecord.deathBySourceAction", {
+                              source: slot.row.source,
+                              action: slot.deathAction,
+                            })
+                          : t("keigennRecord.deathBySource", { source: slot.row.source })
                     }}</span>
                   </div>
                   <div class="death-recap-right">
@@ -1203,6 +1220,31 @@ defineExpose({ scrollToBottom });
                       </svg>
                       <span>{{ deathRecapText }}</span>
                     </span>
+                  </div>
+                </div>
+                <div class="keigenn-row-cell col-skills is-align-center" role="cell">
+                  <div class="col-skills-inner">
+                    <div
+                      v-if="!isPvpTable"
+                      class="view-icon"
+                      :data-row-index="slot.physIndex"
+                      data-hover-mode="skills"
+                    >
+                      <svg viewBox="0 0 1024 1024" width="12" height="12" aria-hidden="true">
+                        <path
+                          fill="currentColor"
+                          d="M512 896a384 384 0 1 0 0-768 384 384 0 0 0 0 768zm0 64a448 448 0 1 1 0-896 448 448 0 0 1 0 896z"
+                        />
+                        <path
+                          fill="currentColor"
+                          d="M480 256a32 32 0 0 1 32 32v256a32 32 0 0 1-64 0V288a32 32 0 0 1 32-32z"
+                        />
+                        <path
+                          fill="currentColor"
+                          d="M480 512h256q32 0 32 32t-32 32H480q-32 0-32-32t32-32z"
+                        />
+                      </svg>
+                    </div>
                   </div>
                 </div>
               </template>

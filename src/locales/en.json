@@ -348,6 +348,7 @@
     "deathTerrain": "Terrain",
     "deathByTerrain": "fell to {source}!",
     "deathBySource": "defeated by {source}!",
+    "deathBySourceAction": "defeated by {source}'s {action}!",
     "overkillDiff": "Overkill {amount}",
     "recapMaxHp": "Max {hp}",
     "recapNoRecords": "No records in the last 20s",
