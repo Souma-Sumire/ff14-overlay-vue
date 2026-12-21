@@ -223,6 +223,8 @@ const actionKey = computed<"action" | "actionCN">(() =>
 
 const loading = ref(false);
 let loadingCount = 0;
+let fullscreenLoadingCount = 0;
+let fullscreenLoadingInstance: ReturnType<typeof ElLoading.service> | null = null;
 
 function beginLoading() {
   loadingCount++;
@@ -232,6 +234,26 @@ function beginLoading() {
 function endLoading() {
   loadingCount = Math.max(0, loadingCount - 1);
   loading.value = loadingCount > 0;
+}
+
+function beginFullscreenLoading() {
+  fullscreenLoadingCount++;
+  if (!fullscreenLoadingInstance) {
+    fullscreenLoadingInstance = ElLoading.service({
+      fullscreen: true,
+      text: t("testLog.loading"),
+      lock: true,
+      background: "rgba(0, 0, 0, 0.7)",
+    });
+  }
+}
+
+function endFullscreenLoading() {
+  fullscreenLoadingCount = Math.max(0, fullscreenLoadingCount - 1);
+  if (fullscreenLoadingCount === 0 && fullscreenLoadingInstance) {
+    fullscreenLoadingInstance.close();
+    fullscreenLoadingInstance = null;
+  }
 }
 
 const SCALE_CSS_VAR = "--keigenn-record2-scale";
@@ -256,6 +278,10 @@ onUnmounted(() => {
   }
   importWorker?.terminate();
   importWorker = null;
+  fullscreenLoadingInstance?.close();
+  fullscreenLoadingInstance = null;
+  fullscreenLoadingCount = 0;
+  browserLoadingActive = false;
 });
 
 let combatSelectPopperObserver: MutationObserver | null = null;
@@ -974,12 +1000,7 @@ async function processLogFiles(files: FileList | null) {
 
   clearScheduledStopCombatPersistence();
   beginLoading();
-  const instance = ElLoading.service({
-    fullscreen: true,
-    text: t("testLog.loading"),
-    lock: true,
-    background: "rgba(0, 0, 0, 0.7)",
-  });
+  beginFullscreenLoading();
 
   try {
     const { encounters, persistentState } = await runImportInWorker(Array.from(files));
@@ -994,7 +1015,7 @@ async function processLogFiles(files: FileList | null) {
     triggerRef(data);
 
     endLoading();
-    instance.close();
+    endFullscreenLoading();
 
     savePersistentData(persistentState);
     void saveAllEncounters().catch((e) => {
@@ -1003,7 +1024,7 @@ async function processLogFiles(files: FileList | null) {
   } catch (e) {
     console.error("Failed to import log files:", e);
     endLoading();
-    instance.close();
+    endFullscreenLoading();
   } finally {
     if (browserFileInputRef.value) browserFileInputRef.value.value = "";
   }
@@ -1351,6 +1372,24 @@ const isStageLoading = computed(
     (isLoadingLogFile.value || (isScanningFolder.value && !hasAnyEncounterData.value)),
 );
 
+const isBrowserLoading = computed(
+  () =>
+    (store.isBrowser && isRestoringDirectory.value && !hasAnyEncounterData.value) ||
+    isStageLoading.value,
+);
+
+let browserLoadingActive = false;
+watch(
+  isBrowserLoading,
+  (active) => {
+    if (active === browserLoadingActive) return;
+    browserLoadingActive = active;
+    if (active) beginFullscreenLoading();
+    else endFullscreenLoading();
+  },
+  { immediate: true },
+);
+
 const browserEmptyMessage = computed(() => {
   if (hasLocalFolder.value) {
     if (localLogFiles.value.length === 0) {
@@ -1475,12 +1514,8 @@ function handleWrapperContextmenu(e: MouseEvent) {
       @change="handleFolderInputChange"
     />
 
-    <div
-      v-if="store.isBrowser && isRestoringDirectory && !hasAnyEncounterData"
-      class="stage-loading-mask"
-    >
-      <span>{{ $t("keigennRecord.folder.loadingFile") }}</span>
-    </div>
+    <!-- 恢复目录期间占位，避免提前闪现引导页；loading 统一复用全屏 ElLoading -->
+    <div v-if="store.isBrowser && isRestoringDirectory && !hasAnyEncounterData" />
 
     <div
       v-else-if="store.isBrowser && !hasLocalFolder && !hasAnyEncounterData"
@@ -1701,9 +1736,6 @@ function handleWrapperContextmenu(e: MouseEvent) {
         </div>
 
         <div class="table-stage">
-          <div v-if="isStageLoading" class="stage-loading-mask">
-            <span>{{ $t("keigennRecord.folder.loadingFile") }}</span>
-          </div>
           <div class="wrapper-scale" :class="{ 'is-scaled': safeScale !== 1 }">
             <header v-if="!store.isBrowser">
               <div class="header-select">
@@ -2188,18 +2220,6 @@ main {
     min-height: 0;
     height: auto;
   }
-}
-
-.stage-loading-mask {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(20, 21, 24, 0.68);
-  color: #e6ebf2;
-  font-size: 12px;
 }
 
 @media (max-width: 720px) {
