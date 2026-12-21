@@ -132,15 +132,22 @@ function processAbilityLine(splitLine: string[]) {
   let offset = 0;
   let flags = splitLine[flagIdx] ?? "";
   let damage = splitLine[flagIdx + 1] ?? "";
-  if (flags === "3E" || flags === "113" || flags === "213" || flags === "313") {
-    offset += 2;
-    flags = splitLine[flagIdx + offset] ?? flags;
-    damage = splitLine[flagIdx + offset + 1] ?? damage;
-  }
-  if (flags === "A10" || flags === "E") {
-    offset += 2;
-    flags = splitLine[flagIdx + offset] ?? flags;
-    damage = splitLine[flagIdx + offset + 1] ?? damage;
+  for (let i = 0; i < 2; i++) {
+    if (
+      flags === "3E" ||
+      flags === "113" ||
+      flags === "213" ||
+      flags === "313" ||
+      flags === "A10" ||
+      flags === "E" ||
+      flags.endsWith("0E")
+    ) {
+      offset += 2;
+      flags = splitLine[flagIdx + offset] ?? flags;
+      damage = splitLine[flagIdx + offset + 1] ?? damage;
+    } else {
+      break;
+    }
   }
   const fLen = flags.length;
   const lowByte = fLen >= 2 ? flags.slice(fLen - 2) : fLen === 1 ? `0${flags}` : "00";

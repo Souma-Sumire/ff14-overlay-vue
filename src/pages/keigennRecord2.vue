@@ -205,6 +205,7 @@ let isNewVersion = false;
 const tableRef = ref<any>(null);
 const activeEncounterVersion = ref(0);
 let liveFlushRafId: number | null = null;
+let pendingLiveScroll = false;
 let stopCombatPersistenceTimer: number | null = null;
 const pendingStopCombatEncounters = new Map<string, Encounter>();
 const loadingDetailPromises = new Map<string, Promise<void>>();
@@ -241,12 +242,15 @@ const selectedEncounterVersion = computed(() =>
 
 const db = useIndexedDB<Encounter>(STORAGE_KEY, { hasMetadataStore: true });
 
-function scheduleLiveTableFlush() {
+function scheduleLiveTableFlush(shouldScroll = true) {
+  if (shouldScroll) pendingLiveScroll = true;
   if (liveFlushRafId !== null) return;
   liveFlushRafId = requestAnimationFrame(() => {
     liveFlushRafId = null;
+    const doScroll = pendingLiveScroll;
+    pendingLiveScroll = false;
     activeEncounterVersion.value++;
-    if (isPush.value && select.value === activeEncounterIndex.value) {
+    if (doScroll && isPush.value && select.value === activeEncounterIndex.value) {
       nextTick(() => tableRef.value?.scrollToBottom());
     }
   });
@@ -341,6 +345,9 @@ const engine = new KeigennLogEngine(
       if (metadataChanged) triggerRef(data);
       scheduleLiveTableFlush();
     },
+    onRowUpdated() {
+      scheduleLiveTableFlush(false);
+    },
     onEncounterFinished(enc) {
       if (enc.builder.data.count === 0) {
         const emptyTarget = findActiveEncounterEntry(enc);
@@ -361,6 +368,7 @@ const engine = new KeigennLogEngine(
         if (liveFlushRafId !== null) {
           cancelAnimationFrame(liveFlushRafId);
           liveFlushRafId = null;
+          pendingLiveScroll = false;
         }
         activeEncounterVersion.value++;
         triggerRef(data);
@@ -372,6 +380,7 @@ const engine = new KeigennLogEngine(
       if (liveFlushRafId !== null) {
         cancelAnimationFrame(liveFlushRafId);
         liveFlushRafId = null;
+        pendingLiveScroll = false;
       }
       activeEncounterVersion.value++;
       triggerRef(data);

@@ -516,6 +516,7 @@ export class KeigennLogEngine {
   private onEncounterCreated?: (enc: ActiveEncounterState) => void;
   private onEncounterFinished?: (enc: ActiveEncounterState) => void;
   private onRowAppended?: (enc: ActiveEncounterState) => void;
+  private onRowUpdated?: (enc: ActiveEncounterState) => void;
 
   constructor(
     trackedSkills: TrackedSkillMeta[],
@@ -524,12 +525,14 @@ export class KeigennLogEngine {
       onEncounterCreated?: (enc: ActiveEncounterState) => void;
       onEncounterFinished?: (enc: ActiveEncounterState) => void;
       onRowAppended?: (enc: ActiveEncounterState) => void;
+      onRowUpdated?: (enc: ActiveEncounterState) => void;
     },
   ) {
     this.options = { ...options };
     this.onEncounterCreated = callbacks?.onEncounterCreated;
     this.onEncounterFinished = callbacks?.onEncounterFinished;
     this.onRowAppended = callbacks?.onRowAppended;
+    this.onRowUpdated = callbacks?.onRowUpdated;
 
     const trackedDecIds = new Set<number>();
     for (let i = 0; i < trackedSkills.length; i++) {
@@ -1070,9 +1073,8 @@ export class KeigennLogEngine {
   private recordPctReduce(ownerNum: number, reduceMs: number) {
     const bySkill = this.carryCooldowns.get(ownerNum);
     const hist = bySkill?.get(PCT_TEMPERA_COAT);
-    if (hist && hist.length > 0) {
-      hist[hist.length - 1] = hist[hist.length - 1]! - reduceMs;
-    }
+    if (!hist || hist.length === 0) return;
+    hist[hist.length - 1] = hist[hist.length - 1]! - reduceMs;
     const ownerId = this.partyIdStrByNum.get(ownerNum) ?? ownerNum.toString(16).toUpperCase();
     this.encounters[0]?.skillHistory.cooldownEvents.push([ownerId, PCT_TEMPERA_COAT, reduceMs, 1]);
   }
@@ -1295,7 +1297,10 @@ export class KeigennLogEngine {
           const seqNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
           if (seqNum >= 0) {
             const matched = this.takePendingSeqRow(seqNum, targetIdNum);
-            if (matched) matched.enc.builder.setSettledHp(matched.rowIdx, hp);
+            if (matched) {
+              matched.enc.builder.setSettledHp(matched.rowIdx, hp);
+              this.onRowUpdated?.(matched.enc);
+            }
           }
         }
       }
@@ -2153,7 +2158,7 @@ export class KeigennLogEngine {
       }
       this.isPvP = Boolean(zoneInfo && zoneInfo.contentType === ContentType.Pvp);
       this.carryCooldowns.clear();
-      this.clearResourceTrackers();
+      this.resetResourceStates();
       const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
       this.stopCombat(ts);
       return;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { processAbilityLine } from "@/utils/flags";
 import { ROW_FLAG_AA, unpackRowFlags } from "./keigennColumnar";
 import { KeigennLogEngine } from "./keigennLogEngine";
 
@@ -134,6 +135,45 @@ describe("37 结算血量回填", () => {
     expect(data.settledHps[0]).toBe(-1);
     expect(data.settledHps[259]).toBe(54321);
   });
+
+  it("命中待结算行时触发 onRowUpdated，未命中时不触发", () => {
+    let updates = 0;
+    const engine = new KeigennLogEngine(
+      [],
+      { parseAA: false, parseDoT: false, actionCN: true, lang: "zhCn" },
+      { onRowUpdated: () => updates++ },
+    );
+    engine.setPrimaryPlayerFromOverlay(0x10000001);
+    engine.setPartyFromOverlay([
+      { id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 },
+      { id: PLAYER2, name: NAME2, inParty: true, job: 24, level: 100 },
+    ]);
+    engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
+    engine.processLine(`260|${ts(1000)}|1|1|hash`);
+    engine.processLine(hit(2000, "00006000"));
+    engine.processLine(effect(2050, "00006001", 40000));
+    expect(updates).toBe(0);
+    engine.processLine(effect(2060, "00006000", 50000));
+    expect(updates).toBe(1);
+  });
+});
+
+describe("切图职业量谱追踪", () => {
+  it("脱战切图后保留已知队伍成员的量谱追踪", () => {
+    const engine = makeEngine();
+    // 白魔（PLAYER2）施放安慰之心（0x4093 = 16531），百合应从 3 减为 2
+    const cast = hit(2000, "00007000", undefined, "4093", "Afflatus Solace", {
+      targetId: PLAYER,
+      targetName: NAME,
+    }).split("|");
+    cast[2] = PLAYER2;
+    cast[3] = NAME2;
+    engine.processLine(cast.join("|"));
+    engine.processLine(hit(2100, "00007001"));
+
+    const snaps = engine.getActiveEncounter().skillHistory.resourceSnapshots;
+    expect(snaps.at(-1)?.resources?.[24]?.[PLAYER2]).toBe(2);
+  });
 });
 
 describe("21 伤害效果槽", () => {
@@ -147,7 +187,18 @@ describe("21 伤害效果槽", () => {
     }
   });
 
-  it("连续两个 0x0E 前置槽时，读取第三槽伤害", () => {
+  it("processAbilityLine 按低字节 0x0E 跳读第二槽，且不误跳 1E", () => {
+    for (const lead of ["E", "E80E"]) {
+      const res = processAbilityLine(hit(2000, "00003001", lead).split("|"));
+      expect.soft(res.isAttack, lead).toBe(true);
+      expect.soft(res.amount, lead).toBe(100000);
+    }
+    const nonShift = processAbilityLine(hit(2000, "00003002", "1E").split("|"));
+    expect(nonShift.isAttack).toBe(false);
+    expect(nonShift.amount).toBe(0);
+  });
+
+  it("连续两个 0x0E 前置槽时，KeigennLogEngine 与 processAbilityLine 均读取第三槽伤害", () => {
     const f = hit(2000, "00003003", "5FB0E").split("|");
     f[10] = "17410E";
     f[11] = "0";
@@ -160,6 +211,10 @@ describe("21 伤害效果槽", () => {
     const data = engine.getActiveEncounter().builder.data;
     expect(data.count).toBe(1);
     expect(data.amounts[0]).toBe(100000);
+
+    const res = processAbilityLine(f);
+    expect(res.isAttack).toBe(true);
+    expect(res.amount).toBe(100000);
   });
 });
 
