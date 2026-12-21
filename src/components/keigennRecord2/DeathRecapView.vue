@@ -1,22 +1,21 @@
 <script setup lang="ts">
-import type {
-  DeathRecapRow,
-  DeathRecapStatusHint,
-  DeathRecapSummary,
-  Status,
-} from "@/types/keigennRecord2";
+import type { DeathRecapRow, DeathRecapSummary, Status } from "@/types/keigennRecord2";
 import { useLang } from "@/composables/useLang";
 
 defineProps<{
   summary: DeathRecapSummary;
   rows: DeathRecapRow[];
   pinned?: boolean;
-  hoveredStatus?: DeathRecapStatusHint | null;
 }>();
 
 const emit = defineEmits<{
   close: [];
-  hoverStatus: [keigenn: DeathRecapRow["keigenns"][number], raw?: Status];
+  hoverStatus: [
+    keigenn: DeathRecapRow["keigenns"][number],
+    raw: Status | undefined,
+    rowKey: string,
+    event: MouseEvent,
+  ];
   leaveStatus: [];
   imgError: [e: Event];
 }>();
@@ -25,27 +24,13 @@ const { t } = useLang();
 </script>
 
 <template>
-  <div class="death-recap-popover">
+  <div class="death-recap-popover" @mouseleave="emit('leaveStatus')">
     <div class="recap-summary-bar">
       <span v-if="summary.time" class="recap-time">{{ summary.time }}</span>
       <span class="recap-target">{{ summary.target }}</span>
       <span v-if="summary.maxHpText" class="recap-max-hp">{{ summary.maxHpText }}</span>
       <span v-if="summary.overkillText" class="recap-overkill-tag">{{ summary.overkillText }}</span>
       <button v-if="pinned" type="button" class="recap-close-btn" @click="emit('close')">×</button>
-    </div>
-
-    <div v-if="hoveredStatus" class="recap-status-hint">
-      <img
-        v-if="hoveredStatus.src"
-        :src="hoveredStatus.src"
-        class="recap-status-hint-icon"
-        @error="emit('imgError', $event)"
-      />
-      <span class="recap-status-hint-name">{{ hoveredStatus.name }}</span>
-      <span v-if="hoveredStatus.source || hoveredStatus.duration" class="recap-status-hint-sub">
-        {{ hoveredStatus.source }}{{ hoveredStatus.source && hoveredStatus.duration ? " · " : ""
-        }}{{ hoveredStatus.duration ? `${hoveredStatus.duration}s` : "" }}
-      </span>
     </div>
 
     <div v-if="rows.length > 0" class="recap-table">
@@ -100,7 +85,7 @@ const { t } = useLang();
               v-for="(k, idx) in row.keigenns"
               :key="idx"
               class="status-wrapper"
-              @mouseenter="emit('hoverStatus', k, row.rawKeigenns?.[idx])"
+              @mouseenter="emit('hoverStatus', k, row.rawKeigenns?.[idx], row.key, $event)"
               @mouseleave="emit('leaveStatus')"
             >
               <div class="status" :data-duration="k.duration" :class="{ 'is-pov': k.isPov }">
@@ -184,37 +169,6 @@ const { t } = useLang();
         color: #fff;
         background: rgba(255, 255, 255, 0.14);
       }
-    }
-  }
-
-  .recap-status-hint {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 5px;
-    margin-bottom: 3px;
-    background: rgba(255, 255, 255, 0.05);
-    border-left: 2px solid #60a5fa;
-    font-size: 11px;
-
-    .recap-status-hint-icon {
-      width: 12px;
-      height: 16px;
-      object-fit: cover;
-      flex-shrink: 0;
-    }
-
-    .recap-status-hint-name {
-      color: #e6ebf2;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .recap-status-hint-sub {
-      color: #9ba4b2;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
   }
 
@@ -384,7 +338,7 @@ const { t } = useLang();
 
       .status-content {
         display: flex;
-        column-gap: 0px;
+        column-gap: 2px;
         row-gap: 0px;
         flex-wrap: nowrap;
         align-items: center;
@@ -406,15 +360,18 @@ const { t } = useLang();
         &::after {
           content: attr(data-duration);
           position: absolute;
-          bottom: -4px;
+          bottom: -3px;
           left: 50%;
-          transform: translateX(-50%) scale(0.7);
+          transform: translateX(-50%) scale(0.45);
           transform-origin: center bottom;
           font-family:
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+            "PingFang SC",
             system-ui,
             -apple-system,
             sans-serif;
-          font-size: 10px;
+          font-size: 12px;
           font-weight: 700;
           font-variant-numeric: tabular-nums;
           line-height: 1;

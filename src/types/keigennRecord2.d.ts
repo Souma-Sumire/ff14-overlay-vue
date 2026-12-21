@@ -129,13 +129,6 @@ export interface DeathRecapSummary {
   overkillText: string;
 }
 
-export interface DeathRecapStatusHint {
-  src: string;
-  name: string;
-  source: string;
-  duration: string;
-}
-
 export interface DeathRecapRow {
   key: string;
   timeStr: string;

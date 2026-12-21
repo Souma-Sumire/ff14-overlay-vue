@@ -158,14 +158,27 @@ const hoveredRecapStatus = ref<{
   name: string;
   source: string;
   duration: string;
+  effect: ReturnType<typeof getStatusEffect>;
 } | null>(null);
+const recapStatusPopover = ref<HTMLElement | null>(null);
+const recapStatusPopoverStyle = ref<Record<string, string>>({
+  top: "0px",
+  left: "0px",
+  visibility: "hidden",
+});
+let recapRawRows = new Map<string, RowVO>();
 const popoverVisible = ref(false);
 const popoverStyle = ref<Record<string, string>>({ top: "0px", left: "0px", visibility: "hidden" });
+
+function clearRecapStatusHover() {
+  hoveredRecapStatus.value = null;
+}
 
 function closePopover() {
   popoverVisible.value = false;
   isPopoverPinned.value = false;
-  hoveredRecapStatus.value = null;
+  clearRecapStatusHover();
+  recapRawRows.clear();
 }
 
 const recapRows = shallowRef<DeathRecapRow[]>([]);
@@ -350,6 +363,7 @@ function updateRecapData(deathRow: RowVO, deathRowIdx: number) {
     overkillText,
   };
 
+  recapRawRows = new Map(finalResult.map((r) => [r.key, r]));
   recapRows.value = finalResult.map((r, idx) => {
     const pre = getRowPreCalculated(r, userOptions.iconType, userOptions.statusCN);
     const isHeal = r.effect === "heal";
@@ -441,16 +455,61 @@ const hoveredStatusInfo = computed(() => {
   };
 });
 
+function positionRecapStatusPopover(triggerEl: HTMLElement) {
+  recapStatusPopoverStyle.value = {
+    ...recapStatusPopoverStyle.value,
+    visibility: "hidden",
+  };
+
+  nextTick(() => {
+    const el = recapStatusPopover.value;
+    if (!hoveredRecapStatus.value || !el) return;
+
+    const rect = triggerEl.getBoundingClientRect();
+    const popRect = el.getBoundingClientRect();
+    const w = popRect.width;
+    const h = popRect.height;
+    const gap = 4;
+    const margin = 4;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = rect.left - gap - w;
+    if (left < margin) {
+      const flippedRight = rect.right + gap;
+      if (flippedRight + w <= vw - margin) {
+        left = flippedRight;
+      }
+    }
+    left = Math.max(margin, Math.min(left, Math.max(margin, vw - w - margin)));
+    const top = Math.max(margin, Math.min(rect.top, vh - h - margin));
+
+    recapStatusPopoverStyle.value = {
+      top: `${top}px`,
+      left: `${left}px`,
+      visibility: "visible",
+    };
+  });
+}
+
 function setRecapStatusHover(
   pre: { src: string; title: string; duration: string },
-  raw?: { name: string; effect: string; source: string; remainingDuration?: string },
+  raw: Status | undefined,
+  rowKey: string,
+  event: MouseEvent,
 ) {
+  const sourceRow = recapRawRows.get(rowKey);
   hoveredRecapStatus.value = {
     src: pre.src,
     name: raw ? (userOptions.statusCN ? raw.name : raw.effect) : pre.title,
     source: raw?.source ?? "",
     duration: pre.duration || raw?.remainingDuration || "",
+    effect: sourceRow ? getStatusEffect(sourceRow, raw) : null,
   };
+  const triggerEl = event.currentTarget as HTMLElement | null;
+  if (triggerEl) {
+    positionRecapStatusPopover(triggerEl);
+  }
 }
 
 function positionPopover(triggerEl: HTMLElement, mode: string) {
@@ -1414,7 +1473,11 @@ defineExpose({ scrollToBottom });
           :class="{ 'is-interactive': tooltipMode === 'death-recap' }"
           :style="popoverStyle"
         >
-          <div class="keigenn-popover-scale" :style="popoverScaleStyle">
+          <div
+            class="keigenn-popover-scale"
+            :style="popoverScaleStyle"
+            @scroll.passive="clearRecapStatusHover"
+          >
             <template v-if="hoveredAmountDetail && tooltipMode === 'amount'">
               <AmountDetailView :detail="hoveredAmountDetail" />
             </template>
@@ -1473,13 +1536,58 @@ defineExpose({ scrollToBottom });
                 :summary="recapSummary"
                 :rows="recapRows"
                 :pinned="isPopoverPinned"
-                :hovered-status="hoveredRecapStatus"
                 @close="closePopover"
                 @hover-status="setRecapStatusHover"
-                @leave-status="hoveredRecapStatus = null"
+                @leave-status="clearRecapStatusHover"
                 @img-error="handleImgError"
               />
             </template>
+          </div>
+        </div>
+
+        <div
+          v-if="popoverVisible && tooltipMode === 'death-recap' && hoveredRecapStatus"
+          ref="recapStatusPopover"
+          class="keigenn-singleton-popover keigenn-recap-status-popover"
+          :style="recapStatusPopoverStyle"
+        >
+          <div class="keigenn-popover-scale" :style="popoverScaleStyle">
+            <div
+              class="status-popover-content"
+              :class="{ 'has-effect': hoveredRecapStatus.effect }"
+            >
+              <div class="status-popover-identity">
+                <img
+                  v-if="hoveredRecapStatus.src"
+                  :src="hoveredRecapStatus.src"
+                  class="status-popover-icon"
+                  alt=""
+                  @error="handleImgError"
+                />
+                <div class="status-popover-meta">
+                  <div class="status-popover-heading">
+                    <span class="status-popover-name">{{ hoveredRecapStatus.name }}</span>
+                    <span v-if="hoveredRecapStatus.duration" class="status-popover-sub">
+                      ({{ hoveredRecapStatus.duration }}s)
+                    </span>
+                  </div>
+                  <span v-if="hoveredRecapStatus.source" class="status-popover-sub">
+                    {{ hoveredRecapStatus.source }}
+                  </span>
+                </div>
+              </div>
+              <div v-if="hoveredRecapStatus.effect" class="status-popover-effect">
+                <span :class="hoveredRecapStatus.effect.typeClass">
+                  {{ hoveredRecapStatus.effect.type }}
+                </span>
+                <strong
+                  class="status-popover-value"
+                  :class="{ 'is-increased': hoveredRecapStatus.effect.increased }"
+                >
+                  {{ hoveredRecapStatus.effect.value }}
+                </strong>
+              </div>
+            </div>
           </div>
         </div>
       </Teleport>
@@ -2191,6 +2299,10 @@ defineExpose({ scrollToBottom });
 
   &.is-interactive {
     pointer-events: auto;
+  }
+
+  &.keigenn-recap-status-popover {
+    z-index: 2010;
   }
 
   .keigenn-popover-scale {
