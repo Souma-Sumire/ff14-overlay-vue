@@ -221,7 +221,6 @@
       "uisave_editor": "[網頁] UISAVE.DAT（場地標點）編輯器",
       "loot_history": "[網頁/工具] 固定隊裝備分配與 BIS 管理工具",
       "dmu_blacksmith_police": "[網頁/工具] 絕妖星 P3 打鐵警察統計",
-      "mitigation_generator": "[網頁/工具] 減傷規劃器",
       "blubook": "[網頁] 青魔法書圖鑑",
       "bstbook": "[網頁] 馴獸師魔獸圖鑑",
       "cactbot_runtime": "[ACT懸浮窗] 職能分配",
@@ -257,8 +256,7 @@
       "uisave_editor": "對UISAVE.DAT（場地標點）文件進行解析和編輯的工具。代碼參考自 {0} 。",
       "uisave_editor_credits": "ff14_config_editor",
       "loot_history": "自動記錄零式戰利品掉落與 Roll 點記錄。支援多種統計、BIS 分配建議等功能。",
-      "dmu_blacksmith_police": "統計絕妖星 P3 打鐵威力虧損，幫助分析輸出最佳化。",
-      "mitigation_generator": "減傷規劃表格，唯一優點：可以直接匯出「治療/減傷時間軸」文字。缺點：缺少很多功能。"
+      "dmu_blacksmith_police": "統計絕妖星 P3 打鐵威力虧損，幫助分析輸出最佳化。"
     }
   },
   "dd": {

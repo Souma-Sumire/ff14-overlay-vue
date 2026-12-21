@@ -40,7 +40,6 @@ export const MENU_ORDER: string[] = [
   "startPages.menu.combat_time_obs",
   "startPages.menu.aether_map",
   "startPages.menu.show_barrier",
-  "startPages.menu.mitigation_generator",
   "startPages.menu.hunt_map",
   "startPages.menu.blubook",
   "startPages.menu.act_self_test",
@@ -163,15 +162,6 @@ export function getRawMenuData(
       ],
       imageHeight: 154,
       isHot: true,
-    },
-    {
-      title: "startPages.menu.mitigation_generator",
-      type: "网页/工具",
-      category: "raidTool",
-      path: "mitigationGenerator",
-      src: "mitigationGenerator.webp",
-      comment: "startPages.comment.mitigation_generator",
-      imageWidth: 300,
     },
     {
       title: "startPages.menu.casting_monitor",

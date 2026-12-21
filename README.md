@@ -36,7 +36,6 @@ The interface is available in English, Japanese, Simplified Chinese and Traditio
 - [**Zone Macro/Waymark Sender**](https://souma-sumire.github.io/ff14-overlay-vue/#/zoneMacro?lang=en): Requires ACT.OverlayPlugin WSServer to be enabled. Shouts and markers require [PostNamazu](https://github.com/Natsukage/PostNamazu).
 - [**FFLOGS Uploader Fast Download**](https://souma-sumire.github.io/ff14-overlay-vue/#/fflogsUploaderDownload)
 - [**Aetheryte Map**](https://souma-sumire.github.io/ff14-overlay-vue/#/aether)
-- [**Mitigation Planner**](https://souma-sumire.github.io/ff14-overlay-vue/#/mitigationGenerator): Mitigation planning sheet. Its only advantage is that it can directly export timeline text for healing/mitigation. Downside: it lacks many…
 - [**Hunt A-Rank Map**](https://souma-sumire.github.io/ff14-overlay-vue/#/hunt)
 - [**Blue Magic Spell Book**](https://souma-sumire.github.io/ff14-overlay-vue/#/blubook)
 - [**ACT Self-Test**](https://souma-sumire.github.io/ff14-overlay-vue/#/test): Allows users to self-check if ACT is running correctly.

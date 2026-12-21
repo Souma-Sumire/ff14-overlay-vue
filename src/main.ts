@@ -67,7 +67,6 @@ const I18N_ROUTES = new Set([
   "keySkillTimerSettings",
   "lbTick",
   "lootHistory",
-  "mitigationGenerator",
   "obs2",
   "radar",
   "showBarrier",

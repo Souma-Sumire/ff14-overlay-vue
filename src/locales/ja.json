@@ -221,7 +221,6 @@
       "uisave_editor": "[ウェブ] UISAVE.DAT（フィールドマーカー）エディタ",
       "loot_history": "[ウェブ] 固定PT装備分配＆BIS管理ツール",
       "dmu_blacksmith_police": "[ウェブ] 絶妖星 P3 鍛冶警察",
-      "mitigation_generator": "[ウェブ] 軽減プランナー",
       "blubook": "[ウェブ] 青魔法図鑑",
       "bstbook": "[ウェブ] 魔獣図鑑",
       "cactbot_runtime": "[ACTオーバーレイ] 役割割り振り",
@@ -257,8 +256,7 @@
       "uisave_editor": "UISAVE.DAT（フィールドマーカー）ファイルの解析および編集を行うためのツールです。コードは {0} を参考にしています。",
       "uisave_editor_credits": "ff14_config_editor",
       "loot_history": "零式のドロップ品とロット記録を自動保存。統計やBIS分配提案など、多彩な機能をサポート。",
-      "dmu_blacksmith_police": "絶妖星 P3 の鍛冶威力損失を集計し、ダメージ最適化を支援します。",
-      "mitigation_generator": "軽減計画表。唯一の利点は「ヒール/軽減タイムライン」のテキストを直接エクスポートできること。欠点：機能がかなり不足しています。"
+      "dmu_blacksmith_police": "絶妖星 P3 の鍛冶威力損失を集計し、ダメージ最適化を支援します。"
     }
   },
   "dd": {

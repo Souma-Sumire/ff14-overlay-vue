@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { Column } from "element-plus";
-import type { EncounterCandidate } from "@/types/mitigation";
 import { useDark } from "@vueuse/core";
 import { ElMessage } from "element-plus";
 import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
-import { useLogParser } from "@/composables/useLogParser";
+import { formatTime } from "@/utils/time";
 import logDefinitions from "../../cactbot/resources/netlog_defs";
 import { useStorage } from "@vueuse/core";
 import CommonThemeToggle from "@/components/common/ThemeToggle.vue";
@@ -149,8 +148,88 @@ async function loadLogFromDB(): Promise<{ name: string; text: string } | null> {
   }
 }
 
+interface EncounterCandidate {
+  id: string;
+  zoneName: string;
+  startTime: number;
+  endTime: number;
+  durationStr: string;
+  lines: string[];
+}
+
+function createEncounterId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function parseTimestampMs(rawValue: string | undefined) {
+  const parsed = new Date(rawValue || "").getTime();
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function parseEncountersFromText(text: string): EncounterCandidate[] {
+  const lines = text.split(/\r?\n/);
+  const parsedEncounters: EncounterCandidate[] = [];
+
+  let currentEncounter: EncounterCandidate | null = null;
+  let currentZone = "Unknown";
+  let inCombat = false;
+
+  for (const line of lines) {
+    if (!line) continue;
+
+    const split = line.split("|");
+    const type = split[logDefinitions.GameLog.fields.type];
+
+    if (type === logDefinitions.ChangeZone.type)
+      currentZone = split[logDefinitions.ChangeZone.fields.name] || "Unknown";
+
+    if (type === logDefinitions.InCombat.type) {
+      const combatAct = split[logDefinitions.InCombat.fields.inACTCombat] === "1";
+      const combatGame = split[logDefinitions.InCombat.fields.inGameCombat] === "1";
+      const isCombat = combatAct || combatGame;
+      const timestamp = parseTimestampMs(split[logDefinitions.InCombat.fields.timestamp]);
+
+      if (isCombat && !inCombat && timestamp !== null) {
+        inCombat = true;
+        currentEncounter = {
+          id: createEncounterId(),
+          zoneName: currentZone,
+          startTime: timestamp,
+          endTime: timestamp,
+          durationStr: "00:00",
+          lines: [],
+        };
+      } else if (!isCombat && inCombat && currentEncounter) {
+        inCombat = false;
+        if (timestamp !== null) currentEncounter.endTime = timestamp;
+        currentEncounter.durationStr = formatTime(
+          (currentEncounter.endTime - currentEncounter.startTime) / 1000,
+        );
+        if (currentEncounter.lines.length > 20) parsedEncounters.push(currentEncounter);
+        currentEncounter = null;
+      }
+    }
+
+    if (inCombat && currentEncounter) {
+      currentEncounter.lines.push(line);
+      const lineTimestamp = parseTimestampMs(split[1]);
+      if (lineTimestamp !== null) currentEncounter.endTime = lineTimestamp;
+    }
+  }
+
+  if (inCombat && currentEncounter) {
+    currentEncounter.durationStr = formatTime(
+      (currentEncounter.endTime - currentEncounter.startTime) / 1000,
+    );
+    parsedEncounters.push(currentEncounter);
+  }
+
+  return parsedEncounters.reverse();
+}
+
 // ─── State ──────────────────────────────────────────────────────────────────
-const { parseFile } = useLogParser();
 const isDark = useDark({
   storageKey: "log-view-theme",
   initialValue: "dark",
@@ -309,9 +388,7 @@ async function handleFileImport(file: File, saveDb = true) {
       filter.value.targetIdFilterText = "";
       filter.value.targetFilterText = "";
     }
-    const freshFile = new File([text], file.name);
-    // Step 1 – split encounters
-    const parsed = await parseFile(freshFile);
+    const parsed = parseEncountersFromText(text);
     encounters.value = parsed;
 
     if (parsed.length === 0) {

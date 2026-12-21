@@ -36,7 +36,6 @@ FFXIV 向けの ACT / OverlayPlugin 用ウェブオーバーレイ集です。�
 - [**全ダンジョンマクロ/マーカー送信**](https://souma-sumire.github.io/ff14-overlay-vue/#/zoneMacro?lang=ja)：ACT.OverlayPlugin WSServerの有効化が必要 シャウト/マーカーは [PostNamazu](https://github.com/Natsukage/PostNamazu) が必要
 - [**FFLOGSアップローダー高速ダウンロード**](https://souma-sumire.github.io/ff14-overlay-vue/#/fflogsUploaderDownload)
 - [**エーテライトマップ**](https://souma-sumire.github.io/ff14-overlay-vue/#/aether)
-- [**軽減プランナー**](https://souma-sumire.github.io/ff14-overlay-vue/#/mitigationGenerator)：軽減計画表。唯一の利点は「ヒール/軽減タイムライン」のテキストを直接エクスポートできること。欠点：機能がかなり不足しています。
 - [**Aモブハントマップ**](https://souma-sumire.github.io/ff14-overlay-vue/#/hunt)
 - [**青魔法図鑑**](https://souma-sumire.github.io/ff14-overlay-vue/#/blubook)
 - [**ACTセルフテスト**](https://souma-sumire.github.io/ff14-overlay-vue/#/test)：ACTが正常に動作しているかユーザーが自己診断するためのツール。

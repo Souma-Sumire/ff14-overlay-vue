@@ -36,7 +36,6 @@
 - [**全副本發宏/標點**](https://souma-sumire.github.io/ff14-overlay-vue/#/zoneMacro?lang=zhTw)：需開啟 ACT.OverlayPlugin WSServer 喊話、標點需 [鯰魚精郵差](https://github.com/Natsukage/PostNamazu)
 - [**FFLOGS 上傳器 加速下載**](https://souma-sumire.github.io/ff14-overlay-vue/#/fflogsUploaderDownload)
 - [**風脈地圖**](https://souma-sumire.github.io/ff14-overlay-vue/#/aether)
-- [**減傷規劃器**](https://souma-sumire.github.io/ff14-overlay-vue/#/mitigationGenerator)：減傷規劃表格，唯一優點：可以直接匯出「治療/減傷時間軸」文字。缺點：缺少很多功能。
 - [**狩獵找A怪地圖**](https://souma-sumire.github.io/ff14-overlay-vue/#/hunt)
 - [**青魔法書圖鑑**](https://souma-sumire.github.io/ff14-overlay-vue/#/blubook)
 - [**ACT 自助測試**](https://souma-sumire.github.io/ff14-overlay-vue/#/test)：供用戶自行檢測ACT是否處於正常運行狀態。

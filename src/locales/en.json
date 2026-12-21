@@ -221,7 +221,6 @@
       "uisave_editor": "[Web] UISAVE.DAT (Waymark) Editor",
       "loot_history": "[Web/Tool] Static Gear Loot & BIS Manager",
       "dmu_blacksmith_police": "[Web/Tool] DMU P3 Blacksmith Police",
-      "mitigation_generator": "[Web/Tool] Mitigation Planner",
       "blubook": "[Web] Blue Magic Spell Book",
       "bstbook": "[Web] Beastmaster Guide",
       "cactbot_runtime": "[ACT Overlay] Role Assignment",
@@ -257,8 +256,7 @@
       "uisave_editor": "A tool for parsing and editing UISAVE.DAT (Waymark) files. Code referenced from {0}.",
       "uisave_editor_credits": "ff14_config_editor",
       "loot_history": "Automatically records Savage loot drops and Roll results. Supports various statistics, BIS allocation suggestions, and more.",
-      "dmu_blacksmith_police": "Tracks Blacksmith potency losses in DMU P3 to help analyze damage optimization.",
-      "mitigation_generator": "Mitigation planning sheet. Its only advantage is that it can directly export timeline text for healing/mitigation. Downside: it lacks many features."
+      "dmu_blacksmith_police": "Tracks Blacksmith potency losses in DMU P3 to help analyze damage optimization."
     }
   },
   "dd": {

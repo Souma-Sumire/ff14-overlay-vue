@@ -221,7 +221,6 @@
       "kook_purify": "[Github] KOOK净化 (客户端+网页/油猴脚本)",
       "loot_history": "[网页/工具] 固定队装备分配与 BIS 管理工具",
       "dmu_blacksmith_police": "[网页/工具] 绝妖星 P3 打铁警察统计",
-      "mitigation_generator": "[网页/工具] 减伤规划器",
       "blubook": "[网页] 青魔法书图鉴",
       "bstbook": "[网页] 驯兽师魔兽图鉴",
       "cactbot_runtime": "[ACT悬浮窗] 职能分配",
@@ -257,8 +256,7 @@
       "uisave_editor": "对UISAVE.DAT（场地标点）文件进行解析和编辑的工具。代码参考自 {0} 。",
       "uisave_editor_credits": "ff14_config_editor",
       "loot_history": "自动记录零式战利品掉落与 Roll 点记录。支持多种统计、BIS 分配建议等功能。",
-      "dmu_blacksmith_police": "统计绝妖星 P3 打铁威力亏损，帮助分析输出优化。",
-      "mitigation_generator": "减伤规划表格。\n唯一优点：可以直接导出“治疗/减伤时间轴”时间轴文本。\n缺点：缺少很多功能。"
+      "dmu_blacksmith_police": "统计绝妖星 P3 打铁威力亏损，帮助分析输出优化。"
     }
   },
   "dd": {

@@ -944,11 +944,6 @@ function openMarkdown() {
   showSyntaxDrawer.value = true;
 }
 
-function openMitigationGenerator() {
-  const href = router.resolve({ path: "/mitigationGenerator" }).href;
-  window.open(href, "_blank");
-}
-
 function openHealerBook() {
   window.open("https://xivhealer.cn/", "_blank", "noopener,noreferrer");
 }
@@ -958,8 +953,7 @@ function openXivMitComposer() {
 }
 
 function handleToolCommand(command: string) {
-  if (command === "mitigation") openMitigationGenerator();
-  else if (command === "healerBook") openHealerBook();
+  if (command === "healerBook") openHealerBook();
   else if (command === "xivMitComposer") openXivMitComposer();
 }
 
@@ -1143,13 +1137,7 @@ init();
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="mitigation">
-                <span class="dropdown-item-row">
-                  <span>减伤规划器</span>
-                  <span class="dropdown-item-meta">站内</span>
-                </span>
-              </el-dropdown-item>
-              <el-dropdown-item divided command="healerBook">
+              <el-dropdown-item command="healerBook">
                 <span class="dropdown-item-row">
                   <span>HealerBook</span>
                   <span class="dropdown-item-meta">第三方</span>
