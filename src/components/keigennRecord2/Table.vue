@@ -2284,4 +2284,8 @@ defineExpose({ scrollToBottom });
     }
   }
 }
+
+.el-message {
+  user-select: none;
+}
 </style>
