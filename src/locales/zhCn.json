@@ -341,7 +341,7 @@
     "coolingDown": "冷却中",
     "ready": "可用",
     "noData": "无数据",
-    "actTip": "本页面可作为 ACT 悬浮窗使用（实时监控），也可在浏览器中打开导入日志进行分析。",
+    "actTip": "本页面可作为 ACT 悬浮窗使用（实时监控），也可在浏览器中选择本地日志文件夹并直接切换查看。",
     "minimizeLabel": "减伤",
     "onlyThisPlayer": "只看TA",
     "restoreAll": "恢复全部",
@@ -368,14 +368,29 @@
       "clearRecords": "清空记录",
       "settings": "设置",
       "importLog": "导入日志",
+      "selectFolder": "选择文件夹",
+      "changeFolder": "更换文件夹",
+      "refreshFolder": "刷新",
       "test": "测试"
     },
     "landing": {
       "title": "减伤记录",
-      "desc": "拖入 ACT 日志文件（.log / .txt）到页面任意位置，或点击导入",
+      "desc": "选择 ACT 本地日志文件夹即可在列表中切换查看（自动过滤无实际战斗的小日志），也支持直接拖入日志文件夹或文件",
       "selectFile": "选择日志文件",
-      "dragDrop": "释放鼠标即可导入 ACT 日志",
+      "selectFolder": "选择日志文件夹",
+      "reopenFolder": "继续浏览 {name}",
+      "dragDrop": "释放鼠标即可打开 ACT 日志文件夹或文件",
       "emptyFiltered": "当前筛选条件下暂无记录"
+    },
+    "folder": {
+      "scanning": "正在扫描日志…",
+      "loadingFile": "正在解析日志…",
+      "emptyFolder": "该文件夹下未找到包含战斗记录的日志",
+      "noCombatInFile": "当前日志文件中未检测到战斗记录",
+      "selectFileHint": "请从左侧列表选择一个日志文件",
+      "folderAccessDenied": "未获得文件夹读取权限，请重试",
+      "folderUnavailable": "上次打开的文件夹已不可用，请重新选择",
+      "readFileFailed": "读取日志文件失败，请刷新列表后重试"
     },
     "settings": {
       "title": "设置",

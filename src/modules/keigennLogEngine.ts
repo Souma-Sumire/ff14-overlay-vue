@@ -562,7 +562,7 @@ export class KeigennLogEngine {
     }
   }
 
-  public processText(text: string) {
+  public processText(text: string, shouldStop?: () => boolean) {
     const len = text.length;
     let pos = 0;
     while (pos < len) {
@@ -572,6 +572,7 @@ export class KeigennLogEngine {
       const typeCode = matchHandledTypeCode(text, pos, lineEnd);
       if (typeCode !== -1) {
         this.processLineRange(text, pos, lineEnd, typeCode);
+        if (shouldStop?.()) return;
       }
       pos = end + 1;
     }

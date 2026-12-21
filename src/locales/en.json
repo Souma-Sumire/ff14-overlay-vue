@@ -341,7 +341,7 @@
     "coolingDown": "On Cooldown",
     "ready": "Ready",
     "noData": "No Data",
-    "actTip": "This page can be used as an ACT overlay (real-time monitoring) or opened in a browser to import logs for analysis.",
+    "actTip": "This page can be used as an ACT overlay (real-time monitoring) or in a browser by selecting a local log folder to switch between logs.",
     "minimizeLabel": "Mit",
     "onlyThisPlayer": "Only",
     "restoreAll": "All",
@@ -368,14 +368,29 @@
       "clearRecords": "Clear",
       "settings": "Settings",
       "importLog": "Import Log",
+      "selectFolder": "Select Folder",
+      "changeFolder": "Change Folder",
+      "refreshFolder": "Refresh",
       "test": "Test"
     },
     "landing": {
       "title": "Mitigation Record",
-      "desc": "Drop an ACT log file (.log / .txt) anywhere on the page, or click to import",
+      "desc": "Select a local ACT log folder to browse and switch logs (tiny logs without combat are filtered automatically), or drop a folder or files here",
       "selectFile": "Select Log File",
-      "dragDrop": "Release to import ACT log",
+      "selectFolder": "Select Log Folder",
+      "reopenFolder": "Resume {name}",
+      "dragDrop": "Release to open ACT log folder or files",
       "emptyFiltered": "No records match the current filters"
+    },
+    "folder": {
+      "scanning": "Scanning logs…",
+      "loadingFile": "Parsing log…",
+      "emptyFolder": "No logs with combat records found in this folder",
+      "noCombatInFile": "No combat records detected in this log file",
+      "selectFileHint": "Select a log file from the list on the left",
+      "folderAccessDenied": "Folder read permission was denied. Please try again",
+      "folderUnavailable": "The previous folder is no longer available. Please select it again",
+      "readFileFailed": "Failed to read the log file. Refresh the list and try again"
     },
     "settings": {
       "title": "Settings",

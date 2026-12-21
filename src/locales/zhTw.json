@@ -341,7 +341,7 @@
     "coolingDown": "冷卻中",
     "ready": "可用",
     "noData": "無資料",
-    "actTip": "本頁面可作為 ACT 懸浮窗使用（即時監控），也可在瀏覽器中打開匯入日誌進行分析。",
+    "actTip": "本頁面可作為 ACT 懸浮窗使用（即時監控），也可在瀏覽器中選擇本機日誌資料夾並直接切換檢視。",
     "minimizeLabel": "減傷",
     "onlyThisPlayer": "只看TA",
     "restoreAll": "恢復全部",
@@ -368,14 +368,29 @@
       "clearRecords": "清空記錄",
       "settings": "設定",
       "importLog": "匯入日誌",
+      "selectFolder": "選擇資料夾",
+      "changeFolder": "更換資料夾",
+      "refreshFolder": "重新整理",
       "test": "測試"
     },
     "landing": {
       "title": "減傷記錄",
-      "desc": "拖曳 ACT 日誌檔案（.log / .txt）到頁面任意位置，或點擊匯入",
+      "desc": "選擇 ACT 本機日誌資料夾即可在列表中切換檢視（自動過濾無實際戰鬥的小日誌），也支援直接拖入日誌資料夾或檔案",
       "selectFile": "選擇日誌檔案",
-      "dragDrop": "放開滑鼠即可匯入 ACT 日誌",
+      "selectFolder": "選擇日誌資料夾",
+      "reopenFolder": "繼續瀏覽 {name}",
+      "dragDrop": "放開滑鼠即可開啟 ACT 日誌資料夾或檔案",
       "emptyFiltered": "目前篩選條件下暫無記錄"
+    },
+    "folder": {
+      "scanning": "正在掃描日誌…",
+      "loadingFile": "正在解析日誌…",
+      "emptyFolder": "該資料夾下未找到包含戰鬥記錄的日誌",
+      "noCombatInFile": "目前日誌檔案中未偵測到戰鬥記錄",
+      "selectFileHint": "請從左側列表選擇一個日誌檔案",
+      "folderAccessDenied": "未取得資料夾讀取權限，請重試",
+      "folderUnavailable": "上次開啟的資料夾已不可用，請重新選擇",
+      "readFileFailed": "讀取日誌檔案失敗，請重新整理列表後重試"
     },
     "settings": {
       "title": "設定",

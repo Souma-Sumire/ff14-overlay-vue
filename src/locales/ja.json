@@ -341,7 +341,7 @@
     "coolingDown": "リキャスト中",
     "ready": "使用可能",
     "noData": "データなし",
-    "actTip": "このページはACTオーバーレイとして使用（リアルタイム監視）するか、ブラウザで開いてログをインポートして分析することができます。",
+    "actTip": "このページはACTオーバーレイ（リアルタイム監視）としても、ブラウザでローカルログフォルダを選択して一覧から切り替えて確認する用途にも使用できます。",
     "minimizeLabel": "軽減",
     "onlyThisPlayer": "対象のみ",
     "restoreAll": "すべて表示",
@@ -368,14 +368,29 @@
       "clearRecords": "履歴消去",
       "settings": "設定",
       "importLog": "ログ読込",
+      "selectFolder": "フォルダ選択",
+      "changeFolder": "フォルダ変更",
+      "refreshFolder": "更新",
       "test": "テスト"
     },
     "landing": {
       "title": "軽減ログ",
-      "desc": "ACTログファイル（.log / .txt）をページにドロップするか、クリックして読み込みます",
+      "desc": "ローカルのACTログフォルダを選択すると一覧からログを切り替えられます（戦闘のない極小ログは自動除外）。フォルダやファイルのドロップにも対応しています",
       "selectFile": "ファイルを選択",
-      "dragDrop": "ドロップしてACTログを読み込む",
+      "selectFolder": "ログフォルダを選択",
+      "reopenFolder": "{name} を開く",
+      "dragDrop": "ドロップしてACTログフォルダまたはファイルを開く",
       "emptyFiltered": "現在の絞り込み条件に一致する記録はありません"
+    },
+    "folder": {
+      "scanning": "ログをスキャン中…",
+      "loadingFile": "ログを解析中…",
+      "emptyFolder": "このフォルダに戦闘記録を含むログが見つかりません",
+      "noCombatInFile": "このログファイルに戦闘記録は見つかりませんでした",
+      "selectFileHint": "左の一覧からログファイルを選択してください",
+      "folderAccessDenied": "フォルダの読み取り権限が許可されませんでした",
+      "folderUnavailable": "前回開いたフォルダにアクセスできません。選び直してください",
+      "readFileFailed": "ログファイルの読み込みに失敗しました。一覧を更新して再試行してください"
     },
     "settings": {
       "title": "設定",

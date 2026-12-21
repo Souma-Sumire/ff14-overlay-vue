@@ -5,6 +5,7 @@ import type {
   EnginePlayerSP,
   TrackedSkillMeta,
 } from "@/modules/keigennLogEngine";
+import type { FileSystemDirectoryHandleCompat, LocalLogFileEntry } from "@/modules/keigennLogFiles";
 import type { ColumnarEncounterData, CombatDataEvent, Encounter } from "@/types/keigennRecord2";
 import type {
   KeigennWorkerImportRequest,
@@ -36,6 +37,15 @@ import { useKeigennRecordFilters } from "@/composables/useKeigennRecordFilters";
 import { useLang } from "@/composables/useLang";
 import { trimColumnarData } from "@/modules/keigennColumnar";
 import { KeigennLogEngine } from "@/modules/keigennLogEngine";
+import {
+  collectDirectoryHandleEntries,
+  collectInputFolderEntries,
+  formatLogFileSize,
+  isSupportedLogFileName,
+  loadLogProbeCache,
+  saveLogProbeCache,
+  scanLocalLogEntries,
+} from "@/modules/keigennLogFiles";
 import { keigennSkills } from "@/resources/keigennSkillResource";
 import { useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { addOverlayListener } from "../../cactbot/resources/overlay_plugin_api";
@@ -78,10 +88,87 @@ const minimize = ref(userOptions.minimize);
 const settingsOpen = ref(false);
 
 const browserFileInputRef = ref<HTMLInputElement | null>(null);
+const browserFolderInputRef = ref<HTMLInputElement | null>(null);
 const browserCombatSelectRef = ref<InstanceType<typeof ElSelect> | null>(null);
 const actCombatSelectRef = ref<InstanceType<typeof ElSelect> | null>(null);
 const isDragOverPage = ref(false);
 let pageDragCounter = 0;
+
+const SIDEBAR_WIDTH_STORAGE_KEY = "keigenn-record-2-sidebar-width";
+const DEFAULT_SIDEBAR_WIDTH = 272;
+const MIN_SIDEBAR_WIDTH = 160;
+const MAX_SIDEBAR_WIDTH = 560;
+
+function loadSavedSidebarWidth(): number {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(parsed)));
+    }
+  } catch {
+    // 忽略本地存储读取异常
+  }
+  return DEFAULT_SIDEBAR_WIDTH;
+}
+
+const currentDirHandle = shallowRef<FileSystemDirectoryHandle | null>(null);
+const pendingSavedDirHandle = shallowRef<FileSystemDirectoryHandle | null>(null);
+const folderName = ref("");
+const localLogFiles = shallowRef<LocalLogFileEntry[]>([]);
+const activeLogKey = ref("");
+const loadedLogSignature = ref("");
+const isScanningFolder = ref(false);
+const isLoadingLogFile = ref(false);
+const fileListOpen = ref(true);
+const sidebarWidth = ref(loadSavedSidebarWidth());
+const isResizingSidebar = ref(false);
+const hasLocalFolder = computed(() => Boolean(currentDirHandle.value || folderName.value));
+
+function clampSidebarWidth(width: number): number {
+  const maxByViewport = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth - 260);
+  const effectiveMax = Math.min(MAX_SIDEBAR_WIDTH, maxByViewport);
+  return Math.min(effectiveMax, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
+}
+
+function handleSidebarResizeStart(e: PointerEvent) {
+  if (e.button !== 0) return;
+  const target = e.currentTarget as HTMLElement | null;
+  if (!target) return;
+  e.preventDefault();
+  target.setPointerCapture(e.pointerId);
+  isResizingSidebar.value = true;
+}
+
+function handleSidebarResizeMove(e: PointerEvent) {
+  if (!isResizingSidebar.value) return;
+  sidebarWidth.value = clampSidebarWidth(e.clientX);
+}
+
+function handleSidebarResizeEnd(e: PointerEvent) {
+  if (!isResizingSidebar.value) return;
+  isResizingSidebar.value = false;
+  const target = e.currentTarget as HTMLElement | null;
+  if (target?.hasPointerCapture(e.pointerId)) {
+    target.releasePointerCapture(e.pointerId);
+  }
+  try {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth.value));
+  } catch {
+    // 忽略本地存储写入异常
+  }
+}
+
+let folderScanSeq = 0;
+let activeLogLoadSeq = 0;
+const PARSED_LOG_CACHE_LIMIT = 5;
+const parsedLogCache = new Map<
+  string,
+  { encounters: Encounter[]; persistentState: EnginePersistentState }
+>();
+const logProbeCache = loadLogProbeCache();
+let actStorageInitialized = false;
 
 const actionKey = computed<"action" | "actionCN">(() =>
   userOptions.actionCN ? "actionCN" : "action",
@@ -228,6 +315,10 @@ const {
 } = useKeigennRecordFilters(selectedColumnar, selectedEncounterVersion, actionKey);
 
 const db = useIndexedDB<Encounter>(STORAGE_KEY, { hasMetadataStore: true });
+const dirHandleDb = useIndexedDB<{ key: string; handle: FileSystemDirectoryHandle }>(
+  "keigenn-record-2-dir-handle",
+);
+const SAVED_DIR_HANDLE_KEY = "current-log-dir";
 
 function scheduleLiveTableFlush(shouldScroll = true) {
   if (shouldScroll) pendingLiveScroll = true;
@@ -521,6 +612,7 @@ function clearScheduledStopCombatPersistence() {
 }
 
 async function loadEncounterDetail(index: number) {
+  if (store.isBrowser) return;
   const encounter = data.value[index];
   if (!encounter || encounter.key === "init") return;
   if (encounter.columnar && encounter.columnar.count > 0) return;
@@ -637,12 +729,45 @@ function handleWindowDismiss() {
   actCombatSelectRef.value?.blur();
 }
 
+function initActStorage() {
+  if (actStorageInitialized) return;
+  actStorageInitialized = true;
+  loadPersistentData();
+  void loadStorage();
+}
+
+async function restoreSavedDirectory() {
+  try {
+    const saved = await dirHandleDb.get(SAVED_DIR_HANDLE_KEY);
+    const handle = saved?.handle;
+    if (!handle) return;
+    const compat = handle as unknown as FileSystemDirectoryHandleCompat;
+    if (typeof compat.queryPermission === "function") {
+      const permission = await compat.queryPermission({ mode: "read" });
+      if (permission === "granted") {
+        await openDirectoryHandle(handle, false);
+        return;
+      }
+    }
+    pendingSavedDirHandle.value = handle;
+  } catch (e) {
+    console.warn("Failed to restore saved log directory:", e);
+  }
+}
+
+watch(
+  () => store.isBrowser,
+  (isBrowser) => {
+    if (!isBrowser && !actStorageInitialized) {
+      initActStorage();
+    }
+  },
+);
+
 onMounted(async () => {
   window.addEventListener("keydown", handleGlobalKeydown);
   window.addEventListener("blur", handleWindowDismiss);
   document.documentElement.addEventListener("mouseleave", handleWindowDismiss);
-
-  loadPersistentData();
 
   const isDark = useDark({ storageKey: "keigenn-record-2-theme" });
   const toggleDark = useToggle(isDark);
@@ -650,7 +775,11 @@ onMounted(async () => {
     toggleDark();
   }
 
-  void loadStorage();
+  if (store.isBrowser) {
+    void restoreSavedDirectory();
+  } else {
+    initActStorage();
+  }
 
   addOverlayListener("LogLine", (e) => {
     engine.processLine(e.rawLine);
@@ -715,6 +844,12 @@ function getEncounterLabel(encounter: Encounter): string {
 const hasAnyEncounterData = computed(() =>
   data.value.some((e) => e.key !== "init" || (e.columnar?.count ?? e.rowCount ?? 0) > 0),
 );
+const browserSelectModel = computed<number | undefined>({
+  get: () => (hasAnyEncounterData.value ? select.value : undefined),
+  set: (val) => {
+    if (typeof val === "number") select.value = val;
+  },
+});
 const canImportLog = computed(() => store.isBrowser || dev.value);
 
 async function clearAllEncounters() {
@@ -841,6 +976,350 @@ async function processLogFiles(files: FileList | null) {
   }
 }
 
+function resetBrowserViewToEmpty() {
+  clearTemporaryFilters();
+  engine.resetAll();
+  data.value = [createEmptyEncounter()];
+  select.value = 0;
+  activeLogKey.value = "";
+  loadedLogSignature.value = "";
+  activeEncounterVersion.value++;
+  triggerRef(data);
+}
+
+function applyParsedLogResult(
+  result: { encounters: Encounter[]; persistentState: EnginePersistentState },
+  signature: string,
+) {
+  clearTemporaryFilters();
+  const ordered = isPush.value ? result.encounters.slice().reverse() : result.encounters;
+  const valid = ordered.filter((e) => (e.columnar?.count ?? 0) > 0).map((e) => markRaw(e));
+
+  engine.resetAll();
+  engine.importPersistentState(result.persistentState);
+  data.value = valid.length > 0 ? valid : [createEmptyEncounter()];
+  select.value = isPush.value ? data.value.length - 1 : 0;
+  loadedLogSignature.value = signature;
+  activeEncounterVersion.value++;
+  triggerRef(data);
+}
+
+function getLogFileSignature(key: string, size: number, lastModified: number): string {
+  return `${key}|${size}|${lastModified}`;
+}
+
+function setParsedLogCache(
+  signature: string,
+  result: { encounters: Encounter[]; persistentState: EnginePersistentState },
+) {
+  if (parsedLogCache.has(signature)) {
+    parsedLogCache.delete(signature);
+  }
+  parsedLogCache.set(signature, result);
+  while (parsedLogCache.size > PARSED_LOG_CACHE_LIMIT) {
+    const oldestKey = parsedLogCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    parsedLogCache.delete(oldestKey);
+  }
+}
+
+function handleEmptyLogFile(entry: LocalLogFileEntry, signature: string, autoFallback: boolean) {
+  logProbeCache.set(signature, false);
+  saveLogProbeCache(logProbeCache);
+  parsedLogCache.delete(signature);
+
+  const nextFiles = localLogFiles.value.filter((item) => item.key !== entry.key);
+  if (nextFiles.length !== localLogFiles.value.length) {
+    localLogFiles.value = nextFiles;
+  }
+
+  if (autoFallback && nextFiles.length > 0) {
+    void selectLocalLogFile(nextFiles[0]!, true);
+    return;
+  }
+
+  resetBrowserViewToEmpty();
+}
+
+async function selectLocalLogFile(entry: LocalLogFileEntry, autoFallback = false) {
+  if (!autoFallback && window.innerWidth <= 720) {
+    fileListOpen.value = false;
+  }
+
+  const seq = ++activeLogLoadSeq;
+  let file: File;
+  try {
+    const resolved = entry.handle ? await entry.handle.getFile() : entry.file;
+    if (!resolved) {
+      ElMessage.error(t("keigennRecord.folder.readFileFailed"));
+      return;
+    }
+    file = resolved;
+  } catch (e) {
+    console.error("Failed to read local log file:", e);
+    if (seq === activeLogLoadSeq) {
+      ElMessage.error(t("keigennRecord.folder.readFileFailed"));
+    }
+    return;
+  }
+
+  if (seq !== activeLogLoadSeq) return;
+
+  const signature = getLogFileSignature(entry.key, file.size, file.lastModified);
+  if (signature === loadedLogSignature.value && activeLogKey.value === entry.key) {
+    isLoadingLogFile.value = false;
+    return;
+  }
+
+  activeLogKey.value = entry.key;
+
+  const cached = parsedLogCache.get(signature);
+  if (cached) {
+    setParsedLogCache(signature, cached);
+    isLoadingLogFile.value = false;
+    const hasValid = cached.encounters.some((e) => (e.columnar?.count ?? 0) > 0);
+    if (!hasValid) {
+      handleEmptyLogFile(entry, signature, autoFallback);
+      return;
+    }
+    applyParsedLogResult(cached, signature);
+    return;
+  }
+
+  isLoadingLogFile.value = true;
+  try {
+    const result = await runImportInWorker([file]);
+    if (seq !== activeLogLoadSeq) return;
+    const hasValid = result.encounters.some((e) => (e.columnar?.count ?? 0) > 0);
+    if (!hasValid) {
+      isLoadingLogFile.value = false;
+      handleEmptyLogFile(entry, signature, autoFallback);
+      return;
+    }
+    logProbeCache.set(signature, true);
+    saveLogProbeCache(logProbeCache);
+    setParsedLogCache(signature, result);
+    applyParsedLogResult(result, signature);
+  } catch (e) {
+    console.error("Failed to parse local log file:", e);
+    if (seq === activeLogLoadSeq) {
+      ElMessage.error(t("keigennRecord.folder.readFileFailed"));
+    }
+  } finally {
+    if (seq === activeLogLoadSeq) {
+      isLoadingLogFile.value = false;
+    }
+  }
+}
+
+async function scanCurrentDirectory(preserveSelection: boolean) {
+  const handle = currentDirHandle.value;
+  if (!handle) return;
+
+  const seq = ++folderScanSeq;
+  isScanningFolder.value = true;
+  try {
+    const { entries } = await collectDirectoryHandleEntries(handle);
+    if (seq !== folderScanSeq) return;
+    const result = await scanLocalLogEntries(
+      entries,
+      {
+        actionCN: userOptions.actionCN,
+        lang: userOptions.lang,
+      },
+      logProbeCache,
+    );
+    saveLogProbeCache(logProbeCache);
+    if (seq !== folderScanSeq) return;
+
+    localLogFiles.value = result.logs;
+
+    if (result.logs.length === 0) {
+      activeLogLoadSeq++;
+      isLoadingLogFile.value = false;
+      resetBrowserViewToEmpty();
+      return;
+    }
+
+    if (preserveSelection && activeLogKey.value) {
+      const found = result.logs.find((item) => item.key === activeLogKey.value);
+      if (found) {
+        const sig = getLogFileSignature(found.key, found.size, found.lastModified);
+        if (sig !== loadedLogSignature.value) {
+          await selectLocalLogFile(found, true);
+        }
+        return;
+      }
+    }
+
+    await selectLocalLogFile(result.logs[0]!, true);
+  } catch (e) {
+    console.error("Failed to scan log directory:", e);
+    if (seq === folderScanSeq) {
+      ElMessage.warning(t("keigennRecord.folder.folderUnavailable"));
+    }
+  } finally {
+    if (seq === folderScanSeq) {
+      isScanningFolder.value = false;
+    }
+  }
+}
+
+async function openDirectoryHandle(handle: FileSystemDirectoryHandle, persist: boolean) {
+  currentDirHandle.value = handle;
+  pendingSavedDirHandle.value = null;
+  folderName.value = handle.name;
+  fileListOpen.value = true;
+  parsedLogCache.clear();
+  activeLogKey.value = "";
+  loadedLogSignature.value = "";
+  activeLogLoadSeq++;
+  isLoadingLogFile.value = false;
+
+  if (persist) {
+    void dirHandleDb.set({ key: SAVED_DIR_HANDLE_KEY, handle }).catch((e) => {
+      console.warn("Failed to persist log directory handle:", e);
+    });
+  }
+
+  await scanCurrentDirectory(false);
+}
+
+async function pickLogFolder() {
+  const showPicker = (
+    window as unknown as {
+      showDirectoryPicker?: (options?: {
+        mode?: "read" | "readwrite";
+      }) => Promise<FileSystemDirectoryHandle>;
+    }
+  ).showDirectoryPicker;
+
+  if (typeof showPicker === "function") {
+    try {
+      const handle = await showPicker({ mode: "read" });
+      if (handle) {
+        await openDirectoryHandle(handle, true);
+      }
+    } catch (e) {
+      if ((e as { name?: string })?.name !== "AbortError") {
+        console.error("Directory picker error:", e);
+      }
+    }
+    return;
+  }
+
+  browserFolderInputRef.value?.click();
+}
+
+async function reopenSavedFolder() {
+  const handle = pendingSavedDirHandle.value;
+  if (!handle) return;
+  try {
+    const compat = handle as unknown as FileSystemDirectoryHandleCompat;
+    const status = await compat.requestPermission?.({ mode: "read" });
+    if (status === "granted") {
+      await openDirectoryHandle(handle, false);
+    } else {
+      ElMessage.warning(t("keigennRecord.folder.folderAccessDenied"));
+    }
+  } catch (e) {
+    console.warn("Saved log folder unavailable:", e);
+    pendingSavedDirHandle.value = null;
+    void dirHandleDb.remove(SAVED_DIR_HANDLE_KEY).catch(() => {});
+    ElMessage.warning(t("keigennRecord.folder.folderUnavailable"));
+  }
+}
+
+function refreshLogFolder() {
+  if (!currentDirHandle.value || isScanningFolder.value) return;
+  void scanCurrentDirectory(true);
+}
+
+async function handleFolderInputChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const files = input.files;
+  if (!files || files.length === 0) return;
+
+  const { folderName: pickedName, entries } = collectInputFolderEntries(files);
+  currentDirHandle.value = null;
+  pendingSavedDirHandle.value = null;
+  folderName.value = pickedName || "Logs";
+  fileListOpen.value = true;
+  parsedLogCache.clear();
+  activeLogKey.value = "";
+  loadedLogSignature.value = "";
+  activeLogLoadSeq++;
+  isLoadingLogFile.value = false;
+
+  const seq = ++folderScanSeq;
+  isScanningFolder.value = true;
+  try {
+    const result = await scanLocalLogEntries(
+      entries,
+      {
+        actionCN: userOptions.actionCN,
+        lang: userOptions.lang,
+      },
+      logProbeCache,
+    );
+    saveLogProbeCache(logProbeCache);
+    if (seq !== folderScanSeq) return;
+    localLogFiles.value = result.logs;
+    if (result.logs.length > 0) {
+      await selectLocalLogFile(result.logs[0]!, true);
+    } else {
+      resetBrowserViewToEmpty();
+    }
+  } finally {
+    if (seq === folderScanSeq) {
+      isScanningFolder.value = false;
+    }
+    input.value = "";
+  }
+}
+
+async function loadStandaloneFilesInBrowser(fileList: File[]) {
+  const validFiles = fileList.filter((file) => isSupportedLogFileName(file.name));
+  if (validFiles.length === 0) return;
+
+  const seq = ++activeLogLoadSeq;
+  activeLogKey.value = "";
+  loadedLogSignature.value = "";
+  isLoadingLogFile.value = true;
+  try {
+    const result = await runImportInWorker(validFiles);
+    if (seq !== activeLogLoadSeq) return;
+    applyParsedLogResult(result, "");
+  } catch (e) {
+    console.error("Failed to parse dropped log files:", e);
+    if (seq === activeLogLoadSeq) {
+      ElMessage.error(t("keigennRecord.folder.readFileFailed"));
+    }
+  } finally {
+    if (seq === activeLogLoadSeq) {
+      isLoadingLogFile.value = false;
+    }
+  }
+}
+
+const browserEmptyMessage = computed(() => {
+  if (hasLocalFolder.value) {
+    if (isScanningFolder.value && localLogFiles.value.length === 0) {
+      return t("keigennRecord.folder.scanning");
+    }
+    if (localLogFiles.value.length === 0) {
+      return t("keigennRecord.folder.emptyFolder");
+    }
+    if (!activeLogKey.value) {
+      return t("keigennRecord.folder.selectFileHint");
+    }
+    if (!hasAnyEncounterData.value) {
+      return t("keigennRecord.folder.noCombatInFile");
+    }
+  }
+  return t("keigennRecord.landing.emptyFiltered");
+});
+
 function openLogPicker() {
   browserFileInputRef.value?.click();
 }
@@ -873,13 +1352,37 @@ function handlePageDragLeave(e: DragEvent) {
   }
 }
 
-function handlePageDrop(e: DragEvent) {
+async function handlePageDrop(e: DragEvent) {
   if (!canImportLog.value) return;
   e.preventDefault();
   pageDragCounter = 0;
   isDragOverPage.value = false;
-  const files = e.dataTransfer?.files || null;
-  void processLogFiles(files);
+
+  if (!store.isBrowser) {
+    void processLogFiles(e.dataTransfer?.files || null);
+    return;
+  }
+
+  const items = Array.from(e.dataTransfer?.items ?? []);
+  for (const item of items) {
+    const getHandle = (
+      item as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }
+    ).getAsFileSystemHandle;
+    if (typeof getHandle === "function") {
+      try {
+        const handle = await getHandle.call(item);
+        if (handle && handle.kind === "directory") {
+          await openDirectoryHandle(handle as FileSystemDirectoryHandle, true);
+          return;
+        }
+      } catch {
+        // 忽略句柄读取失败，回退至普通文件列表
+      }
+    }
+  }
+
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  await loadStandaloneFilesInBrowser(files);
 }
 
 function handleWrapperContextmenu(e: MouseEvent) {
@@ -908,7 +1411,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
     @drop="handlePageDrop"
   >
     <input
-      v-if="canImportLog"
+      v-if="!store.isBrowser && dev"
       ref="browserFileInputRef"
       type="file"
       multiple
@@ -916,100 +1419,36 @@ function handleWrapperContextmenu(e: MouseEvent) {
       class="hidden-file-input"
       @change="handleFileInputChange"
     />
+    <input
+      v-if="store.isBrowser"
+      ref="browserFolderInputRef"
+      type="file"
+      multiple
+      class="hidden-file-input"
+      v-bind="{ webkitdirectory: '' }"
+      @change="handleFolderInputChange"
+    />
 
-    <div v-if="store.isBrowser && hasAnyEncounterData" class="browser-toolbar">
-      <el-select
-        ref="browserCombatSelectRef"
-        v-model="select"
-        size="small"
-        class="combat-select browser"
-        popper-class="combat-select-popup is-browser-popup"
-        :offset="4"
-        :show-arrow="false"
-        :placeholder="$t('keigennRecord.toolbar.noEncounters')"
-        @visible-change="handleCombatSelectVisible"
-      >
-        <el-option
-          v-for="i in data.length"
-          :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneName}`"
-          :value="i - 1"
-          :label="getEncounterLabel(data[i - 1]!)"
-        />
-      </el-select>
-
-      <div class="toolbar-divider" />
-
-      <div class="toolbar-toggles">
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ 'is-active': onlyDeath }"
-          @click="onlyDeath = !onlyDeath"
-        >
-          {{ $t("keigennRecord.toolbar.onlyDeath") }}
-        </button>
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ 'is-active': !userOptions.parseAA }"
-          @click="userOptions.parseAA = !userOptions.parseAA"
-        >
-          {{ $t("keigennRecord.toolbar.hideAA") }}
-        </button>
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ 'is-active': showHeals }"
-          @click="showHeals = !showHeals"
-        >
-          {{ $t("keigennRecord.toolbar.showHeals") }}
-        </button>
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ 'is-active': userOptions.anonymous }"
-          @click="userOptions.anonymous = !userOptions.anonymous"
-        >
-          {{ $t("keigennRecord.toolbar.anonymous") }}
-        </button>
-        <button
-          v-if="hasAnyFilter"
-          type="button"
-          class="toolbar-btn toolbar-btn-reset"
-          @click="clearAllFilters"
-        >
-          {{ $t("keigennRecord.toolbar.clearFilters") }}
-        </button>
-      </div>
-
-      <div class="toolbar-actions">
-        <button v-if="dev" type="button" class="toolbar-btn" @click="test">
-          {{ $t("keigennRecord.toolbar.test") }}
-        </button>
-        <button type="button" class="toolbar-btn toolbar-btn-reset" @click="clearAllEncounters">
-          {{ $t("keigennRecord.toolbar.clearRecords") }}
-        </button>
-        <button
-          type="button"
-          class="toolbar-btn"
-          :class="{ 'is-active': settingsOpen }"
-          @click="settingsOpen = !settingsOpen"
-        >
-          {{ $t("keigennRecord.toolbar.settings") }}
-        </button>
-        <button type="button" class="toolbar-btn toolbar-btn-primary" @click="openLogPicker">
-          {{ $t("keigennRecord.toolbar.importLog") }}
-        </button>
-      </div>
-    </div>
-
-    <div v-if="store.isBrowser && !hasAnyEncounterData" class="browser-landing">
+    <div v-if="store.isBrowser && !hasLocalFolder && !hasAnyEncounterData" class="browser-landing">
       <div class="landing-inner">
         <h1 class="landing-title">{{ $t("keigennRecord.landing.title") }}</h1>
         <p class="landing-desc">{{ $t("keigennRecord.landing.desc") }}</p>
         <div class="landing-actions">
-          <button type="button" class="landing-btn landing-btn-primary" @click="openLogPicker">
-            {{ $t("keigennRecord.landing.selectFile") }}
+          <button
+            v-if="pendingSavedDirHandle"
+            type="button"
+            class="landing-btn landing-btn-primary"
+            @click="reopenSavedFolder"
+          >
+            {{ $t("keigennRecord.landing.reopenFolder", { name: pendingSavedDirHandle.name }) }}
+          </button>
+          <button
+            type="button"
+            class="landing-btn"
+            :class="{ 'landing-btn-primary': !pendingSavedDirHandle }"
+            @click="pickLogFolder"
+          >
+            {{ $t("keigennRecord.landing.selectFolder") }}
           </button>
           <button type="button" class="landing-btn" @click="settingsOpen = !settingsOpen">
             {{ $t("keigennRecord.toolbar.settings") }}
@@ -1022,84 +1461,263 @@ function handleWrapperContextmenu(e: MouseEvent) {
       </div>
     </div>
 
-    <div v-else class="table-stage">
-      <div class="wrapper-scale" :class="{ 'is-scaled': safeScale !== 1 }">
-        <header v-if="!store.isBrowser">
-          <div class="header-select">
-            <el-select
-              v-show="!minimize"
-              ref="actCombatSelectRef"
-              v-model="select"
-              size="small"
-              class="combat-select act"
-              popper-class="combat-select-popup is-act-popup"
-              :offset="2"
-              placement="bottom-end"
-              :show-arrow="false"
-              @visible-change="handleCombatSelectVisible"
+    <div v-else class="browser-shell" :class="{ 'is-resizing': isResizingSidebar }">
+      <div
+        v-if="store.isBrowser && hasLocalFolder && fileListOpen"
+        class="sidebar-backdrop"
+        @click="fileListOpen = false"
+      />
+      <aside
+        v-if="store.isBrowser && hasLocalFolder && fileListOpen"
+        class="browser-file-sidebar"
+        :style="{ width: `${sidebarWidth}px` }"
+      >
+        <div class="sidebar-header">
+          <span class="sidebar-folder-name">{{ folderName }}</span>
+          <div class="sidebar-header-actions">
+            <button
+              v-if="currentDirHandle"
+              type="button"
+              class="toolbar-btn sidebar-refresh-btn"
+              :disabled="isScanningFolder"
+              @click="refreshLogFolder"
             >
+              {{ $t("keigennRecord.toolbar.refreshFolder") }}
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn sidebar-toggle-btn"
+              :aria-expanded="true"
+              @click="fileListOpen = false"
+            >
+              &lt;
+            </button>
+          </div>
+        </div>
+
+        <div class="file-list">
+          <div v-if="isScanningFolder && localLogFiles.length === 0" class="file-empty-tip">
+            {{ $t("keigennRecord.folder.scanning") }}
+          </div>
+          <div v-else-if="localLogFiles.length === 0" class="file-empty-tip">
+            {{ $t("keigennRecord.folder.emptyFolder") }}
+          </div>
+          <template v-else>
+            <button
+              v-for="item in localLogFiles"
+              :key="item.key"
+              type="button"
+              class="file-item"
+              :class="{ 'is-active': item.key === activeLogKey }"
+              @click="selectLocalLogFile(item)"
+            >
+              <span class="file-item-name">{{ item.name }}</span>
+              <span class="file-item-size">{{ formatLogFileSize(item.size) }}</span>
+            </button>
+          </template>
+        </div>
+
+        <div
+          class="sidebar-resizer"
+          :class="{ 'is-dragging': isResizingSidebar }"
+          @pointerdown="handleSidebarResizeStart"
+          @pointermove="handleSidebarResizeMove"
+          @pointerup="handleSidebarResizeEnd"
+          @pointercancel="handleSidebarResizeEnd"
+        />
+      </aside>
+
+      <div class="browser-main">
+        <div v-if="store.isBrowser" class="browser-toolbar">
+          <button
+            v-if="hasLocalFolder && !fileListOpen"
+            type="button"
+            class="toolbar-btn sidebar-toggle-btn"
+            :aria-expanded="false"
+            @click="fileListOpen = true"
+          >
+            &gt;
+          </button>
+          <el-select
+            ref="browserCombatSelectRef"
+            v-model="browserSelectModel"
+            size="small"
+            class="combat-select browser"
+            popper-class="combat-select-popup is-browser-popup"
+            :disabled="!hasAnyEncounterData"
+            :offset="4"
+            :show-arrow="false"
+            :placeholder="$t('keigennRecord.toolbar.noEncounters')"
+            @visible-change="handleCombatSelectVisible"
+          >
+            <template v-if="hasAnyEncounterData">
               <el-option
                 v-for="i in data.length"
                 :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneName}`"
                 :value="i - 1"
                 :label="getEncounterLabel(data[i - 1]!)"
               />
-            </el-select>
-          </div>
-          <button
-            v-show="!minimize"
-            type="button"
-            class="act-settings-btn"
-            @click="settingsOpen = !settingsOpen"
-          >
-            <ElIcon :size="12">
-              <Setting />
-            </ElIcon>
-          </button>
-          <el-button
-            v-if="minimize && userOptions.minimizeStyle !== 'icon'"
-            class="minimize in-minimize"
-            :icon="ZoomIn"
-            :style="{ opacity: 0.85 }"
-            @click="clickMinimize"
-          >
-            {{ $t("keigennRecord.minimizeLabel") }}
-          </el-button>
-          <el-button
-            v-else
-            class="minimize"
-            :class="minimize ? 'in-minimize is-icon-only' : 'not-minimize'"
-            :icon="minimize ? ZoomIn : ZoomOut"
-            circle
-            :style="{ opacity: minimize ? 0.5 : 1 }"
-            @click="clickMinimize"
-          />
-        </header>
-        <main v-show="!minimize" style="height: 100%">
-          <KeigennRecord2Table
-            ref="tableRef"
-            v-model:action-filter="actionFilter"
-            v-model:target-filter="targetFilter"
-            :columnar="selectedColumnar"
-            :skill-history="selectedSkillHistory"
-            :view="view"
-            :action-key="actionKey"
-          >
-            <template v-if="store.isBrowser" #empty>
-              <div class="browser-empty-guide">
-                <p class="empty-tip">{{ $t("keigennRecord.landing.emptyFiltered") }}</p>
-                <button
-                  v-if="emptyAction"
-                  type="button"
-                  class="toolbar-btn toolbar-btn-reset"
-                  @click="emptyAction.run"
-                >
-                  {{ $t(emptyAction.label) }}
-                </button>
-              </div>
             </template>
-          </KeigennRecord2Table>
-        </main>
+          </el-select>
+
+          <div class="toolbar-divider" />
+
+          <div class="toolbar-toggles">
+            <button
+              type="button"
+              class="toolbar-btn"
+              :class="{ 'is-active': onlyDeath }"
+              @click="onlyDeath = !onlyDeath"
+            >
+              {{ $t("keigennRecord.toolbar.onlyDeath") }}
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn"
+              :class="{ 'is-active': !userOptions.parseAA }"
+              @click="userOptions.parseAA = !userOptions.parseAA"
+            >
+              {{ $t("keigennRecord.toolbar.hideAA") }}
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn"
+              :class="{ 'is-active': showHeals }"
+              @click="showHeals = !showHeals"
+            >
+              {{ $t("keigennRecord.toolbar.showHeals") }}
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn"
+              :class="{ 'is-active': userOptions.anonymous }"
+              @click="userOptions.anonymous = !userOptions.anonymous"
+            >
+              {{ $t("keigennRecord.toolbar.anonymous") }}
+            </button>
+            <button
+              v-if="hasAnyFilter"
+              type="button"
+              class="toolbar-btn toolbar-btn-reset"
+              @click="clearAllFilters"
+            >
+              {{ $t("keigennRecord.toolbar.clearFilters") }}
+            </button>
+          </div>
+
+          <div class="toolbar-actions">
+            <button v-if="dev" type="button" class="toolbar-btn" @click="test">
+              {{ $t("keigennRecord.toolbar.test") }}
+            </button>
+            <button
+              v-if="!hasLocalFolder && hasAnyEncounterData"
+              type="button"
+              class="toolbar-btn toolbar-btn-reset"
+              @click="clearAllEncounters"
+            >
+              {{ $t("keigennRecord.toolbar.clearRecords") }}
+            </button>
+            <button
+              type="button"
+              class="toolbar-btn"
+              :class="{ 'is-active': settingsOpen }"
+              @click="settingsOpen = !settingsOpen"
+            >
+              {{ $t("keigennRecord.toolbar.settings") }}
+            </button>
+            <button type="button" class="toolbar-btn toolbar-btn-primary" @click="pickLogFolder">
+              {{
+                hasLocalFolder
+                  ? $t("keigennRecord.toolbar.changeFolder")
+                  : $t("keigennRecord.toolbar.selectFolder")
+              }}
+            </button>
+          </div>
+        </div>
+
+        <div class="table-stage">
+          <div v-if="store.isBrowser && isLoadingLogFile" class="stage-loading-mask">
+            <span>{{ $t("keigennRecord.folder.loadingFile") }}</span>
+          </div>
+          <div class="wrapper-scale" :class="{ 'is-scaled': safeScale !== 1 }">
+            <header v-if="!store.isBrowser">
+              <div class="header-select">
+                <el-select
+                  v-show="!minimize"
+                  ref="actCombatSelectRef"
+                  v-model="select"
+                  size="small"
+                  class="combat-select act"
+                  popper-class="combat-select-popup is-act-popup"
+                  :offset="2"
+                  placement="bottom-end"
+                  :show-arrow="false"
+                  @visible-change="handleCombatSelectVisible"
+                >
+                  <el-option
+                    v-for="i in data.length"
+                    :key="`${data[i - 1]!.key}-${data[i - 1]!.duration}-${data[i - 1]!.zoneName}`"
+                    :value="i - 1"
+                    :label="getEncounterLabel(data[i - 1]!)"
+                  />
+                </el-select>
+              </div>
+              <button
+                v-show="!minimize"
+                type="button"
+                class="act-settings-btn"
+                @click="settingsOpen = !settingsOpen"
+              >
+                <ElIcon :size="12">
+                  <Setting />
+                </ElIcon>
+              </button>
+              <el-button
+                v-if="minimize && userOptions.minimizeStyle !== 'icon'"
+                class="minimize in-minimize"
+                :icon="ZoomIn"
+                :style="{ opacity: 0.85 }"
+                @click="clickMinimize"
+              >
+                {{ $t("keigennRecord.minimizeLabel") }}
+              </el-button>
+              <el-button
+                v-else
+                class="minimize"
+                :class="minimize ? 'in-minimize is-icon-only' : 'not-minimize'"
+                :icon="minimize ? ZoomIn : ZoomOut"
+                circle
+                :style="{ opacity: minimize ? 0.5 : 1 }"
+                @click="clickMinimize"
+              />
+            </header>
+            <main v-show="!minimize" style="height: 100%">
+              <KeigennRecord2Table
+                ref="tableRef"
+                v-model:action-filter="actionFilter"
+                v-model:target-filter="targetFilter"
+                :columnar="selectedColumnar"
+                :skill-history="selectedSkillHistory"
+                :view="view"
+                :action-key="actionKey"
+              >
+                <template v-if="store.isBrowser" #empty>
+                  <div class="browser-empty-guide">
+                    <p class="empty-tip">{{ browserEmptyMessage }}</p>
+                    <button
+                      v-if="hasAnyEncounterData && emptyAction"
+                      type="button"
+                      class="toolbar-btn toolbar-btn-reset"
+                      @click="emptyAction.run"
+                    >
+                      {{ $t(emptyAction.label) }}
+                    </button>
+                  </div>
+                </template>
+              </KeigennRecord2Table>
+            </main>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1282,6 +1900,205 @@ main {
   display: none;
 }
 
+.browser-shell {
+  width: 100%;
+  height: 100%;
+  position: relative;
+
+  .is-browser & {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+  }
+
+  &.is-resizing {
+    cursor: col-resize;
+  }
+}
+
+.browser-main {
+  width: 100%;
+  height: 100%;
+
+  .is-browser & {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+.browser-file-sidebar {
+  position: relative;
+  width: 272px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background-color: #181a1f;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sidebar-header {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  background-color: #1b1d22;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sidebar-folder-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: #e6ebf2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sidebar-refresh-btn {
+  flex-shrink: 0;
+  min-width: 44px;
+  height: 22px;
+  padding: 0 8px;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+.sidebar-toggle-btn {
+  flex-shrink: 0;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 10;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+    background-color: transparent;
+    transition: background-color 0.12s ease;
+  }
+
+  &:hover::after,
+  &.is-dragging::after {
+    background-color: #409eff;
+  }
+}
+
+.file-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0;
+}
+
+.file-empty-tip {
+  padding: 16px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8b95a5;
+  text-align: center;
+}
+
+.file-item {
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+
+  &.is-active {
+    background-color: rgba(64, 158, 255, 0.16);
+    border-left-color: #409eff;
+
+    &:hover {
+      background-color: rgba(64, 158, 255, 0.22);
+    }
+  }
+}
+
+.file-item-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #dce3ec;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-item.is-active .file-item-name {
+  color: #ffffff;
+}
+
+.file-item-size {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: #838d9c;
+}
+
 .table-stage {
   position: relative;
   width: 100%;
@@ -1289,8 +2106,40 @@ main {
 
   .is-browser & {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     height: auto;
+  }
+}
+
+.stage-loading-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(20, 21, 24, 0.68);
+  color: #e6ebf2;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .sidebar-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  .browser-file-sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 41;
+    max-width: 82vw;
   }
 }
 
