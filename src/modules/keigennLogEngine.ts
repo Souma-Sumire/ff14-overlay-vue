@@ -1668,21 +1668,24 @@ export class KeigennLogEngine {
       }
       let flagFieldIdx = 8;
       let flagInt = parseHexRange(text, fStart[flagFieldIdx]!, fEnd[flagFieldIdx]!);
-      if (flagInt === 0x3e || flagInt === 0x113 || flagInt === 0x213 || flagInt === 0x313) {
-        if (fullCount <= 13) fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 13);
-        flagFieldIdx += 2;
-        if (flagFieldIdx + 1 < fullCount) {
-          const shifted = parseHexRange(text, fStart[flagFieldIdx]!, fEnd[flagFieldIdx]!);
-          if (shifted >= 0) flagInt = shifted;
-        }
-      }
-      // 0x0E 是前置状态效果，标志高位可非零。第二组才可能是伤害（如 E80E 后的 750003）。
-      if (flagInt === 0xa10 || (flagInt & 0xff) === 0x0e) {
-        if (fullCount <= 13) fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 13);
-        flagFieldIdx += 2;
-        if (flagFieldIdx + 1 < fullCount) {
-          const shifted = parseHexRange(text, fStart[flagFieldIdx]!, fEnd[flagFieldIdx]!);
-          if (shifted >= 0) flagInt = shifted;
+      // 跳过前置状态/占位槽（最多两槽，0x0E 高位可非零，如 E80E 后的 750003 或摆脱双 0x0E 后的治疗）
+      for (let i = 0; i < 2; i++) {
+        if (
+          flagInt === 0x3e ||
+          flagInt === 0x113 ||
+          flagInt === 0x213 ||
+          flagInt === 0x313 ||
+          flagInt === 0xa10 ||
+          (flagInt & 0xff) === 0x0e
+        ) {
+          if (fullCount <= 13) fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 13);
+          flagFieldIdx += 2;
+          if (flagFieldIdx + 1 < fullCount) {
+            const shifted = parseHexRange(text, fStart[flagFieldIdx]!, fEnd[flagFieldIdx]!);
+            if (shifted >= 0) flagInt = shifted;
+          }
+        } else {
+          break;
         }
       }
       if (flagInt < 0) return;
@@ -1717,8 +1720,9 @@ export class KeigennLogEngine {
       if (!abMeta) {
         const abS = fStart[5]!;
         const abE = fEnd[5]!;
+        const cn = rawActionChinese[abilityIdDec];
+        const hasCn = Boolean(cn && cn !== "");
         let action: string;
-        let isUnknownRaw = false;
         if (abE - abS > 5 && text.charCodeAt(abS) === 95 && text.startsWith("_rsv_", abS)) {
           const rawName = text.slice(abS, abE);
           const m = rawName.match(/^_rsv_(?<id>\d+)_/);
@@ -1733,18 +1737,15 @@ export class KeigennLogEngine {
             action = text.slice(abS, abE);
           } else {
             action = text.slice(abS, abE);
-            if (action.includes("unknown_")) {
-              isUnknownRaw = true;
+            // 仅当中文表无译名或译名确认为平 A 时才将 unknown_ 归一化为「攻击」，避免误伤已收录技能
+            if (action.includes("unknown_") && (!hasCn || isAutoAttackName(cn!))) {
               action = action.replace(/unknown_.*/, "攻击");
             }
           }
         }
-        const cn = rawActionChinese[abilityIdDec];
-        const actionCN = cn && cn !== "" ? cn : action;
-        const isAA = isUnknownRaw
-          ? Boolean(cn && isAutoAttackName(cn))
-          : isAutoAttackName(action) || isAutoAttackName(actionCN);
-        const filterAA = isAA || (!isUnknownRaw && matchesParseAAFilter(action));
+        const actionCN = hasCn ? cn! : action;
+        const isAA = isAutoAttackName(action) || isAutoAttackName(actionCN);
+        const filterAA = isAA || matchesParseAAFilter(action);
         abMeta = {
           actionIdx: builder.internString(action),
           actionCNIdx: builder.internString(actionCN),

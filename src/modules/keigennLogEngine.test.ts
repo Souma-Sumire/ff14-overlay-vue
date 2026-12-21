@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ROW_FLAG_AA, unpackRowFlags } from "./keigennColumnar";
 import { KeigennLogEngine } from "./keigennLogEngine";
 
 /** 偏移毫秒 → ACT 时间戳（同一小时内） */
@@ -145,33 +146,62 @@ describe("21 伤害效果槽", () => {
       expect.soft(data.amounts[0], lead).toBe(100000);
     }
   });
+
+  it("连续两个 0x0E 前置槽时，读取第三槽伤害", () => {
+    const f = hit(2000, "00003003", "5FB0E").split("|");
+    f[10] = "17410E";
+    f[11] = "0";
+    f[12] = "550003";
+    f[13] = "186A00000";
+    const line = f.join("|");
+
+    const engine = makeEngine();
+    engine.processLine(line);
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(1);
+    expect(data.amounts[0]).toBe(100000);
+  });
 });
 
 describe("parseAA 过滤", () => {
-  it("unknown_ 技能不会因为被替换为「攻击」而被误判为平 A 丢弃", () => {
+  it("中文表有非平 A 译名的 unknown_ 技能保留原名且不标记为平 A", () => {
     const engine = makeEngine(false);
-    // 0xBAB0 在中文表里有非平 A 名称；0xFFFFFE 不在中文表里
+    // 0xBAB0 在中文表里的译名为「岩石弹」
     engine.processLine(hit(2000, "00004000", undefined, "BAB0", "unknown_bab0"));
-    engine.processLine(hit(2100, "00004001", undefined, "FFFFFE", "unknown_fffffe"));
     const data = engine.getActiveEncounter().builder.data;
-    expect(data.count).toBe(2);
+    expect(data.count).toBe(1);
+    expect(data.strings[data.actionStrIdxs[0]!]).toBe("unknown_bab0");
+    expect(data.strings[data.actionCNStrIdxs[0]!]).toBe("岩石弹");
+    expect(unpackRowFlags(data.metaPacked[0]!) & ROW_FLAG_AA).toBe(0);
   });
 
-  it("真正的平 A 技能依然会被 parseAA=false 过滤（含首次出现的 unknown_7）", () => {
+  it("真正的平 A 与未收录的 unknown_ 技能在 parseAA=false 时会被过滤", () => {
     const engine = makeEngine(false);
-    // 首次直接以 unknown_7 出现，不依赖前置缓存
     engine.processLine(hit(2000, "00004010", undefined, "7", "unknown_7"));
-    engine.processLine(hit(2100, "00004011", undefined, "8", "攻击"));
-    engine.processLine(hit(2200, "00004012", undefined, "9", "Attack"));
+    engine.processLine(hit(2100, "00004011", undefined, "8C49", "unknown_8c49"));
+    engine.processLine(hit(2200, "00004012", undefined, "FFFFFE", "unknown_fffffe"));
+    engine.processLine(hit(2300, "00004013", undefined, "8", "攻击"));
+    engine.processLine(hit(2400, "00004014", undefined, "9", "Attack"));
     const data = engine.getActiveEncounter().builder.data;
     expect(data.count).toBe(0);
   });
 
-  it("parseAA=true 时真实平 A 和 unknown_ 技能均正常保留", () => {
+  it("parseAA=true 时保留平 A 与 unknown_ 技能，且名称与 ROW_FLAG_AA 保持一致", () => {
     const engine = makeEngine(true);
-    engine.processLine(hit(2000, "00004020", undefined, "7", "Attack"));
-    engine.processLine(hit(2100, "00004021", undefined, "BAB0", "unknown_bab0"));
+    engine.processLine(hit(2000, "00004020", undefined, "9", "Attack"));
+    engine.processLine(hit(2100, "00004021", undefined, "8C49", "unknown_8c49"));
+    engine.processLine(hit(2200, "00004022", undefined, "7", "unknown_7"));
+    engine.processLine(hit(2300, "00004023", undefined, "BAB0", "unknown_bab0"));
     const data = engine.getActiveEncounter().builder.data;
-    expect(data.count).toBe(2);
+    expect(data.count).toBe(4);
+    expect(data.strings[data.actionStrIdxs[1]!]).toBe("攻击");
+    expect(data.strings[data.actionCNStrIdxs[1]!]).toBe("攻击");
+    expect(unpackRowFlags(data.metaPacked[1]!) & ROW_FLAG_AA).not.toBe(0);
+    expect(data.strings[data.actionStrIdxs[2]!]).toBe("攻击");
+    expect(data.strings[data.actionCNStrIdxs[2]!]).toBe("攻击");
+    expect(unpackRowFlags(data.metaPacked[2]!) & ROW_FLAG_AA).not.toBe(0);
+    expect(data.strings[data.actionStrIdxs[3]!]).toBe("unknown_bab0");
+    expect(data.strings[data.actionCNStrIdxs[3]!]).toBe("岩石弹");
+    expect(unpackRowFlags(data.metaPacked[3]!) & ROW_FLAG_AA).toBe(0);
   });
 });
