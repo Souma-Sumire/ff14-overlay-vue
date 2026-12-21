@@ -106,8 +106,16 @@ const emit = defineEmits<{
     background: rgba(255, 255, 255, 0.1);
   }
 
-  &:active {
-    transform: scale(0.92);
+  &:active .pin-icon-close {
+    transform: scale(0.9);
+  }
+
+  &.is-pinned:active .pin-icon-body {
+    transform: translateY(1px) scale(0.92);
+  }
+
+  &:not(.is-pinned):active .pin-icon-body {
+    transform: rotate(30deg) scale(0.92);
   }
 
   &.is-pinned {
