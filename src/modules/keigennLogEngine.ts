@@ -262,31 +262,6 @@ function langToCactbotLang(lang: Lang): CLang {
   return "cn";
 }
 
-function isAutoAttackRange(text: string, s: number, e: number): boolean {
-  const len = e - s;
-  if (len === 2) {
-    const c0 = text.charCodeAt(s);
-    const c1 = text.charCodeAt(s + 1);
-    return (c0 === 0x653b && c1 === 0x51fb) || (c0 === 0x653b && c1 === 0x6483);
-  }
-  if (len === 6) {
-    const c0 = text.charCodeAt(s);
-    return (
-      (c0 === 65 || c0 === 97) &&
-      text.charCodeAt(s + 1) === 116 &&
-      text.charCodeAt(s + 2) === 116 &&
-      text.charCodeAt(s + 3) === 97 &&
-      text.charCodeAt(s + 4) === 99 &&
-      text.charCodeAt(s + 5) === 107
-    );
-  }
-  return false;
-}
-
-function matchesParseAAFilter(action: string): boolean {
-  return /^攻击|攻撃|[Aa]ttack$/.test(action);
-}
-
 const rsvKeyPattern = /^_rsv_(\d+)_/;
 
 export class KeigennLogEngine {
@@ -1299,24 +1274,18 @@ export class KeigennLogEngine {
             action = rawName;
           }
         } else {
-          if (isAutoAttackRange(text, abS, abE)) {
-            action = text.slice(abS, abE);
-          } else {
-            action = text.slice(abS, abE);
-            // 仅当中文表无译名或译名确认为平 A 时才将 unknown_ 归一化为「攻击」，避免误伤已收录技能
-            if (action.includes("unknown_") && (!hasCn || isAutoAttackName(cn!))) {
-              action = action.replace(/unknown_.*/, "攻击");
-            }
+          action = text.slice(abS, abE);
+          // 仅当中文表无译名或译名确认为平 A 时才将 unknown_ 归一化为「攻击」，避免误伤已收录技能
+          if (action.includes("unknown_") && (!hasCn || isAutoAttackName(cn!))) {
+            action = action.replace(/unknown_.*/, "攻击");
           }
         }
         const actionCN = hasCn ? cn! : action;
-        const isAA =
-          isAutoAttackName(action) || isAutoAttackName(actionCN) || matchesParseAAFilter(action);
         abMeta = {
           actionIdx: builder.internString(action),
           actionCNIdx: builder.internString(actionCN),
           idStrIdx: builder.internString(text.slice(fStart[4]!, fEnd[4]!)),
-          isAA,
+          isAA: isAutoAttackName(action) || isAutoAttackName(actionCN),
         };
         // 含 _rsv_ 且未命中字典时不缓存，等待后续 262 补齐
         if (!action.startsWith("rsv_")) {
@@ -1501,7 +1470,7 @@ export class KeigennLogEngine {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
         if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
-      if (n <= 8 || text.charCodeAt(fStart[2]!) !== 49) return;
+      if (this.combatTimeStamp === 0 || n <= 8 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       if (!this.partyIdNumSet.has(targetIdNum)) return;
 

@@ -62,7 +62,9 @@ export const STATUS_FLAG_PVP_STACKED = 1 << 11;
 export const KEIGENN_STRIDE = 5;
 
 export function isAutoAttackName(name: string): boolean {
-  return name === "攻击" || name === "攻撃" || name === "Attack" || name === "attack";
+  return (
+    name === "攻击" || name === "攻擊" || name === "攻撃" || name === "Attack" || name === "attack"
+  );
 }
 
 export function packRowMeta(

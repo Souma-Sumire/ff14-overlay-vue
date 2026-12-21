@@ -222,7 +222,41 @@ describe("21 伤害效果槽", () => {
   });
 });
 
-describe("AA 与 DoT 始终入库并打标", () => {
+describe("战斗内的 AA 与 DoT 入库并打标", () => {
+  it("技能名称包含攻击字样时不误标为平 A", () => {
+    const engine = makeEngine();
+    engine.processLine(hit(2000, "00004010", undefined, "4FB4", "攻击：高功率激光"));
+    engine.processLine(hit(2100, "00004011", undefined, "BAB0", "範囲攻撃"));
+    engine.processLine(hit(2200, "00004012", undefined, "FFFFFE", "Heavy Attack"));
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(3);
+    for (let i = 0; i < data.count; i++) {
+      expect(unpackRowFlags(data.metaPacked[i]!) & ROW_FLAG_AA).toBe(0);
+    }
+  });
+
+  it("战斗前后的持续伤害和治疗不产生空场次，也不追加到已结束的场次", () => {
+    const engine = new KeigennLogEngine([], { actionCN: true, lang: "zhCn" });
+    engine.setPrimaryPlayerFromOverlay(0x10000001);
+    const tick = (t: number, type: string) =>
+      `24|${ts(t)}|${PLAYER}|${NAME}|${type}|0|3E8|50000|100000|0|0|hash`;
+    engine.processText(
+      [
+        tick(500, "DoT"),
+        tick(600, "HoT"),
+        `260|${ts(1000)}|1|1|hash`,
+        tick(1500, "DoT"),
+        tick(1600, "HoT"),
+        `260|${ts(2000)}|0|0|hash`,
+        tick(2500, "DoT"),
+        tick(2600, "HoT"),
+      ].join("\n"),
+    );
+    expect(engine.getActiveEncountersAsEncounters(true)).toMatchObject([
+      { rowCount: 2, columnar: { dotCount: 1, nonHealCount: 1 } },
+    ]);
+  });
+
   it("平 A、unknown_ 技能与 DoT 行均保留入库，且正确设置 ROW_FLAG_AA / ROW_FLAG_DOT / dotCount", () => {
     const engine = makeEngine();
     engine.processLine(hit(2000, "00004020", undefined, "9", "Attack"));

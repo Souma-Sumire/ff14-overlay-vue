@@ -43,11 +43,9 @@ export class ScholarTracker extends BaseTracker {
   private lastRecitationUsed: Record<string, number> = {};
 
   protected cleanupRedundantPlayers() {
-    for (const id in this.stacks) {
-      if (!this.playerIds.has(id)) {
-        delete this.stacks[id];
-        delete this.recitation[id];
-        delete this.lastRecitationUsed[id];
+    for (const state of [this.stacks, this.recitation, this.lastRecitationUsed]) {
+      for (const id in state) {
+        if (!this.playerIds.has(id)) delete state[id];
       }
     }
   }

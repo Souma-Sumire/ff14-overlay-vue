@@ -707,21 +707,35 @@ const hasAnyEncounterData = computed(() =>
 );
 const canImportLog = computed(() => store.isBrowser || dev.value);
 
+const onlyHiddenDots = computed(() => {
+  void selectedEncounterVersion.value;
+  const d = selectedColumnar.value;
+  if (userOptions.parseDoT || !d?.nonHealCount) return false;
+  if (d.dotCount !== undefined) return d.dotCount === d.nonHealCount;
+  // 旧场次没有 dotCount，使用已去重的技能名判断。
+  return d.nonHealActionStrIdxs.length === 1 && d.strings[d.nonHealActionStrIdxs[0]!] === "DoT";
+});
+
 const hasAnyFilter = computed(() => {
   return Boolean(
     onlyDeath.value || !userOptions.parseAA || showHeals.value || tableRef.value?.hasColumnFilters,
   );
 });
 
-function clearAllFilters() {
+function clearTemporaryFilters() {
   onlyDeath.value = false;
-  userOptions.parseAA = true;
   showHeals.value = false;
   tableRef.value?.clearFilters?.();
 }
 
+function clearAllFilters() {
+  clearTemporaryFilters();
+  userOptions.parseAA = true;
+  if (onlyHiddenDots.value) userOptions.parseDoT = true;
+}
+
 async function clearAllEncounters() {
-  clearAllFilters();
+  clearTemporaryFilters();
   clearScheduledStopCombatPersistence();
   engine.resetAll();
   select.value = 0;
@@ -1096,7 +1110,11 @@ function handleWrapperContextmenu(e: MouseEvent) {
                   class="toolbar-btn toolbar-btn-reset"
                   @click="clearAllFilters"
                 >
-                  {{ $t("keigennRecord.toolbar.clearFilters") }}
+                  {{
+                    onlyHiddenDots && !hasAnyFilter
+                      ? $t("keigennRecord.settings.parseDoT")
+                      : $t("keigennRecord.toolbar.clearFilters")
+                  }}
                 </button>
               </div>
             </template>

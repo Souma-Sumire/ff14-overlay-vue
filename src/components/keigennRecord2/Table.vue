@@ -293,7 +293,14 @@ const filteredView = computed<{ indices: Int32Array | null; count: number }>(() 
   for (let i = startPos; i < srcCount; i++) {
     const rowIdx = srcIndices ? srcIndices[i]! : i;
     const flags = unpackRowFlags(metaPacked[rowIdx]!);
-    if (!showAA && (flags & ROW_FLAG_AA) !== 0) continue;
+    // 旧场次可能把名称含“攻击”的普通技能标成平 A。
+    if (!showAA && (flags & ROW_FLAG_AA) !== 0) {
+      if (
+        isAutoAttackName(d.strings[d.actionStrIdxs[rowIdx]!]!) ||
+        isAutoAttackName(d.strings[d.actionCNStrIdxs[rowIdx]!]!)
+      )
+        continue;
+    }
     if (!showDoT && (flags & ROW_FLAG_DOT) !== 0) continue;
     if (matchActStrIdx !== -1 && actionCol[rowIdx] !== matchActStrIdx) continue;
     if (singleActorIdx !== -1) {
