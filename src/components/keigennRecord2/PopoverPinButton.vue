@@ -14,37 +14,34 @@ const emit = defineEmits<{
     class="popover-pin-btn"
     :class="{ 'is-pinned': pinned }"
     :aria-pressed="Boolean(pinned)"
-    :aria-label="pinned ? 'Unpin' : 'Pin'"
+    :aria-label="pinned ? 'Close' : 'Pin'"
     @click.stop="emit('toggle')"
   >
     <svg
-      v-if="pinned"
       viewBox="0 0 24 24"
       width="15"
       height="15"
       aria-hidden="true"
-      class="pin-icon"
+      class="pin-icon pin-icon-body"
     >
       <path
-        fill="currentColor"
-        d="M16 3a1 1 0 0 1 0 2h-1v5l2.3 2.3a1 1 0 0 1 .2.7v1a1 1 0 0 1-1 1H13v5l-1 1.5-1-1.5v-5H7.5a1 1 0 0 1-1-1v-1a1 1 0 0 1 .2-.7L9 10V5H8a1 1 0 0 1 0-2h8z"
+        class="pin-path"
+        d="M16 4a1 1 0 0 1 0 2h-1v4.2l2.3 2.3a1 1 0 0 1 .2.7v1a1 1 0 0 1-1 1H13v3.8l-1 1-1-1v-3.8H7.5a1 1 0 0 1-1-1v-1a1 1 0 0 1 .2-.7L9 10.2V6H8a1 1 0 0 1 0-2h8z"
       />
     </svg>
     <svg
-      v-else
       viewBox="0 0 24 24"
       width="15"
       height="15"
       aria-hidden="true"
-      class="pin-icon is-unpinned"
+      class="pin-icon pin-icon-close"
     >
       <path
         fill="none"
         stroke="currentColor"
-        stroke-width="1.8"
+        stroke-width="2"
         stroke-linecap="round"
-        stroke-linejoin="round"
-        d="M8.5 4h7M10 4v6l-2.5 2.5V14h9v-1.5L14 10V4M12 14v7"
+        d="M6.5 6.5l11 11M17.5 6.5l-11 11"
       />
     </svg>
   </button>
@@ -52,6 +49,7 @@ const emit = defineEmits<{
 
 <style scoped lang="scss">
 .popover-pin-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -65,18 +63,40 @@ const emit = defineEmits<{
   border-radius: 3px;
   cursor: pointer;
   transition:
-    color 0.12s,
-    background-color 0.12s,
-    border-color 0.12s,
+    color 0.14s,
+    background-color 0.14s,
+    border-color 0.14s,
     transform 0.12s;
 
   .pin-icon {
+    position: absolute;
     display: block;
-    transition: transform 0.12s;
+    transition:
+      transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.14s;
+  }
 
-    &.is-unpinned {
-      transform: rotate(45deg);
-    }
+  .pin-icon-body {
+    // 居中微斜置，点击时平稳扶正下沉，保持克制且不越界
+    transform: rotate(30deg);
+    transform-origin: center;
+    opacity: 1;
+  }
+
+  .pin-path {
+    fill: transparent;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    transition:
+      fill 0.14s,
+      stroke-width 0.14s;
+  }
+
+  .pin-icon-close {
+    transform: scale(0.8);
+    opacity: 0;
+    pointer-events: none;
   }
 
   &:hover {
@@ -93,9 +113,39 @@ const emit = defineEmits<{
     background: rgba(96, 165, 250, 0.24);
     border-color: rgba(96, 165, 250, 0.55);
 
+    .pin-icon-body {
+      // 平稳扶正并下移 1px，与叉号视觉重心对齐
+      transform: translateY(1px) rotate(0deg);
+    }
+
+    .pin-path {
+      fill: currentColor;
+      stroke-width: 0;
+    }
+
     &:hover {
-      color: #cfe7ff;
-      background: rgba(96, 165, 250, 0.32);
+      color: #ff9b9b;
+      background: rgba(255, 82, 82, 0.18);
+      border-color: rgba(255, 82, 82, 0.45);
+
+      .pin-icon-body {
+        transform: translateY(1px) scale(0.8);
+        opacity: 0;
+      }
+
+      .pin-icon-close {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    .pin-icon,
+    .pin-path {
+      transition: none;
     }
   }
 }

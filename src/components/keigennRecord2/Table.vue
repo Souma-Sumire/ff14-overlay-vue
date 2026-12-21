@@ -191,7 +191,11 @@ function closePopover() {
 }
 
 function togglePopoverPin() {
-  isPopoverPinned.value = !isPopoverPinned.value;
+  if (isPopoverPinned.value) {
+    closePopover();
+  } else {
+    isPopoverPinned.value = true;
+  }
 }
 
 const recapRows = shallowRef<DeathRecapRow[]>([]);
