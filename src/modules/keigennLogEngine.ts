@@ -117,6 +117,14 @@ interface ActiveEncounterState {
   actorIdxCache: Map<number, number>;
 }
 
+/** 21/22 伤害行等待 37 结算血量回填 */
+interface PendingSeqRow {
+  enc: ActiveEncounterState;
+  rowIdx: number;
+}
+
+const PENDING_SEQ_ROWS_MAX = 256;
+
 const rawActionChinese = actionChineseRaw as unknown as Record<string, string>;
 
 const keigennStaticMap = new Map<number, KeigennStaticEntry>();
@@ -470,7 +478,10 @@ export class KeigennLogEngine {
   // 战斗态数据（全数值键，零字符串分配）
   private shieldByIdNum = new Map<number, number>();
   private latestHpByIdNum = new Map<number, number>();
-  private pendingSeqRows = new Map<number, { enc: ActiveEncounterState; rowIdx: number }>();
+  // 序号 → 目标 ID → 待结算行。不能合成 targetIdNum * 2^32 + seqNum 单键：
+  // 玩家 ID ≥ 0x10000000，乘积约 2^60，超出 2^53 后相邻序号会落到同一个键上
+  private pendingSeqRows = new Map<number, Map<number, PendingSeqRow>>();
+  private pendingSeqCount = 0;
   private statusFriendly = new Map<number, Map<number, ActiveStatusEntry>>();
   private statusEnemy = new Map<string, Map<number, ActiveStatusEntry>>();
 
@@ -563,7 +574,7 @@ export class KeigennLogEngine {
     this.isPvP = false;
     this.shieldByIdNum.clear();
     this.latestHpByIdNum.clear();
-    this.pendingSeqRows.clear();
+    this.clearPendingSeqRows();
     this.statusFriendly.clear();
     this.statusEnemy.clear();
     this.carryCooldowns.clear();
@@ -1199,9 +1210,41 @@ export class KeigennLogEngine {
     this.statusEnemy.clear();
     this.shieldByIdNum.clear();
     this.latestHpByIdNum.clear();
-    this.pendingSeqRows.clear();
+    this.clearPendingSeqRows();
     this.invalidateJobCache();
     this.onEncounterFinished?.(active);
+  }
+
+  private clearPendingSeqRows() {
+    this.pendingSeqRows.clear();
+    this.pendingSeqCount = 0;
+  }
+
+  private putPendingSeqRow(seqNum: number, targetIdNum: number, row: PendingSeqRow) {
+    let byTarget = this.pendingSeqRows.get(seqNum);
+    if (!byTarget) {
+      byTarget = new Map();
+      this.pendingSeqRows.set(seqNum, byTarget);
+    }
+    if (!byTarget.has(targetIdNum)) this.pendingSeqCount++;
+    byTarget.set(targetIdNum, row);
+    // 按插入顺序淘汰最早的序号组，上限与原先一致
+    while (this.pendingSeqCount > PENDING_SEQ_ROWS_MAX) {
+      const oldest = this.pendingSeqRows.entries().next().value;
+      if (!oldest) break;
+      this.pendingSeqCount -= oldest[1].size;
+      this.pendingSeqRows.delete(oldest[0]);
+    }
+  }
+
+  private takePendingSeqRow(seqNum: number, targetIdNum: number): PendingSeqRow | undefined {
+    const byTarget = this.pendingSeqRows.get(seqNum);
+    const row = byTarget?.get(targetIdNum);
+    if (!row) return undefined;
+    byTarget!.delete(targetIdNum);
+    this.pendingSeqCount--;
+    if (byTarget!.size === 0) this.pendingSeqRows.delete(seqNum);
+    return row;
   }
 
   private processLineRange(text: string, lineStart: number, lineEnd: number, typeCode: number) {
@@ -1219,7 +1262,7 @@ export class KeigennLogEngine {
             this.carryCooldowns.clear();
             this.shieldByIdNum.clear();
             this.latestHpByIdNum.clear();
-            this.pendingSeqRows.clear();
+            this.clearPendingSeqRows();
             this.statusFriendly.clear();
             this.statusEnemy.clear();
             if (this.combatTimeStamp > 0) {
@@ -1251,13 +1294,8 @@ export class KeigennLogEngine {
         if (fEnd[4]! > fStart[4]!) {
           const seqNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
           if (seqNum >= 0) {
-            // 将 (targetIdNum, seqNum) 合并为复合数值键
-            const seqKey = targetIdNum * 4294967296 + seqNum;
-            const matched = this.pendingSeqRows.get(seqKey);
-            if (matched) {
-              matched.enc.builder.setSettledHp(matched.rowIdx, hp);
-              this.pendingSeqRows.delete(seqKey);
-            }
+            const matched = this.takePendingSeqRow(seqNum, targetIdNum);
+            if (matched) matched.enc.builder.setSettledHp(matched.rowIdx, hp);
           }
         }
       }
@@ -1880,12 +1918,7 @@ export class KeigennLogEngine {
       if (fullCount > 44 && fEnd[44]! > fStart[44]!) {
         const seqNum = parseHexRange(text, fStart[44]!, fEnd[44]!);
         if (seqNum >= 0) {
-          const seqKey = targetIdNum * 4294967296 + seqNum;
-          this.pendingSeqRows.set(seqKey, { enc, rowIdx });
-          if (this.pendingSeqRows.size > 256) {
-            const oldestKey = this.pendingSeqRows.keys().next().value;
-            if (oldestKey !== undefined) this.pendingSeqRows.delete(oldestKey);
-          }
+          this.putPendingSeqRow(seqNum, targetIdNum, { enc, rowIdx });
         }
       }
 

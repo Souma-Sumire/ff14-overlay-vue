@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vite-plus/test";
+import { KeigennLogEngine } from "./keigennLogEngine";
+
+/** 偏移毫秒 → ACT 时间戳（同一小时内） */
+function ts(ms: number): string {
+  const p = (n: number, w: number) => String(n).padStart(w, "0");
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  return `2026-01-01T20:${p(m, 2)}:${p(s, 2)}.${p(ms % 1000, 3)}0000+08:00`;
+}
+
+const BOSS = "40001234";
+const PLAYER = "10000001";
+const NAME = "Tank One";
+
+/** 21 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000 */
+function hit(t: number, seq: string): string {
+  const f: string[] = Array.from({ length: 48 }, () => "0");
+  f[0] = "21";
+  f[1] = ts(t);
+  f[2] = BOSS;
+  f[3] = "Boss";
+  f[4] = "ABCD";
+  f[5] = "Big Hit";
+  f[6] = PLAYER;
+  f[7] = NAME;
+  f[8] = "550003";
+  f[9] = "186A00000";
+  f[24] = "50000";
+  f[25] = "100000";
+  f[44] = seq;
+  f[45] = "0";
+  f[46] = "1";
+  f[47] = "hash";
+  return f.join("|");
+}
+
+function effect(t: number, seq: string, hp: number): string {
+  return `37|${ts(t)}|${PLAYER}|${NAME}|${seq}|${hp}|100000|0|0|0|hash`;
+}
+
+function makeEngine() {
+  const engine = new KeigennLogEngine([], {
+    parseAA: false,
+    parseDoT: false,
+    actionCN: true,
+    lang: "zhCn",
+  });
+  engine.setPrimaryPlayerFromOverlay(0x10000001);
+  engine.setPartyFromOverlay([{ id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 }]);
+  engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
+  engine.processLine(`260|${ts(1000)}|1|1|hash`);
+  return engine;
+}
+
+describe("37 结算血量回填", () => {
+  it("同一目标的相邻序号分别回填到各自的伤害行", () => {
+    const engine = makeEngine();
+    engine.processLine(hit(2000, "00001000"));
+    engine.processLine(hit(2010, "00001001"));
+    engine.processLine(effect(2050, "00001000", 50000));
+    engine.processLine(effect(2060, "00001001", 30000));
+
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(2);
+    expect(Array.from(data.settledHps.subarray(0, 2))).toEqual([50000, 30000]);
+  });
+
+  it("未匹配的序号不会回填", () => {
+    const engine = makeEngine();
+    engine.processLine(hit(2000, "00002000"));
+    engine.processLine(effect(2050, "00002001", 10000));
+
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(1);
+    expect(data.settledHps[0]).toBe(-1);
+  });
+});
