@@ -19,8 +19,8 @@ const emit = defineEmits<{
   >
     <svg
       viewBox="0 0 24 24"
-      width="15"
-      height="15"
+      width="14"
+      height="14"
       aria-hidden="true"
       class="pin-icon pin-icon-body"
     >
@@ -31,8 +31,8 @@ const emit = defineEmits<{
     </svg>
     <svg
       viewBox="0 0 24 24"
-      width="15"
-      height="15"
+      width="14"
+      height="14"
       aria-hidden="true"
       class="pin-icon pin-icon-close"
     >
@@ -70,10 +70,9 @@ const emit = defineEmits<{
 
   .pin-icon {
     position: absolute;
+    inset: 0;
+    margin: auto;
     display: block;
-    transition:
-      transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.14s;
   }
 
   .pin-icon-body {
@@ -81,6 +80,10 @@ const emit = defineEmits<{
     transform: rotate(30deg);
     transform-origin: center;
     opacity: 1;
+    transition:
+      transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+      fill 0.14s,
+      stroke-width 0.14s;
   }
 
   .pin-path {
@@ -94,8 +97,7 @@ const emit = defineEmits<{
   }
 
   .pin-icon-close {
-    transform: scale(0.8);
-    opacity: 0;
+    display: none;
     pointer-events: none;
   }
 
@@ -129,13 +131,11 @@ const emit = defineEmits<{
       border-color: rgba(255, 82, 82, 0.45);
 
       .pin-icon-body {
-        transform: translateY(1px) scale(0.8);
-        opacity: 0;
+        display: none;
       }
 
       .pin-icon-close {
-        transform: scale(1);
-        opacity: 1;
+        display: block;
       }
     }
   }

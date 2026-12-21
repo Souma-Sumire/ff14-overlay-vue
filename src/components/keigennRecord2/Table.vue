@@ -1344,7 +1344,10 @@ defineExpose({ scrollToBottom });
               v-for="slot in visibleSlots"
               :key="slot.slotKey"
               class="keigenn-table-row"
-              :class="{ 'row-death': slot.row.type === 'death' }"
+              :class="{
+                'row-death': slot.row.type === 'death',
+                'is-popover-active': popoverVisible && hoveredRow?.key === slot.row.key,
+              }"
               :data-row-index="slot.physIndex"
               :style="{ transform: `translate3d(0, ${slot.top}px, 0)` }"
               role="row"
@@ -2066,11 +2069,13 @@ defineExpose({ scrollToBottom });
   contain: layout style;
   will-change: transform;
 
-  .table-container:not(.is-scrolling) &:not(.row-death):hover {
+  .table-container:not(.is-scrolling) &:not(.row-death):hover,
+  &:not(.row-death).is-popover-active {
     background-color: rgba(255, 255, 255, 0.06);
   }
 
-  .table-container:not(.is-scrolling) &:hover .view-icon {
+  .table-container:not(.is-scrolling) &:hover .view-icon,
+  &.is-popover-active .view-icon {
     opacity: 0.95;
     background-color: rgba(255, 255, 255, 0.08);
   }
@@ -2187,7 +2192,8 @@ defineExpose({ scrollToBottom });
   cursor: pointer;
   transition: background 0.15s;
 
-  .table-container:not(.is-scrolling) &:hover {
+  .table-container:not(.is-scrolling) &:hover,
+  &.is-popover-active {
     background: linear-gradient(90deg, rgba(185, 34, 34, 0.36) 0%, rgba(135, 24, 24, 0.26) 100%);
 
     .death-recap-inline {
