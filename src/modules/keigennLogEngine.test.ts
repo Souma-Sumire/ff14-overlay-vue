@@ -11,25 +11,28 @@ function ts(ms: number): string {
 
 const BOSS = "40001234";
 const PLAYER = "10000001";
+const PLAYER2 = "10000002";
 const NAME = "Tank One";
+const NAME2 = "Healer Two";
 
-/** 21 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000；leadFlag 给出时伤害放在第二效果槽 */
+/** 21/22 敌方魔法伤害（flags 550003），伤害 hex 末尾补 0000；leadFlag 给出时伤害放在第二效果槽 */
 function hit(
   t: number,
   seq: string,
   leadFlag?: string,
   actionId = "ABCD",
   actionName = "Big Hit",
+  opts: { lineType?: "21" | "22"; targetId?: string; targetName?: string } = {},
 ): string {
   const f: string[] = Array.from({ length: 48 }, () => "0");
-  f[0] = "21";
+  f[0] = opts.lineType ?? "21";
   f[1] = ts(t);
   f[2] = BOSS;
   f[3] = "Boss";
   f[4] = actionId;
   f[5] = actionName;
-  f[6] = PLAYER;
-  f[7] = NAME;
+  f[6] = opts.targetId ?? PLAYER;
+  f[7] = opts.targetName ?? NAME;
   if (leadFlag) {
     f[8] = leadFlag;
     f[10] = "550003";
@@ -47,19 +50,22 @@ function hit(
   return f.join("|");
 }
 
-function effect(t: number, seq: string, hp: number): string {
-  return `37|${ts(t)}|${PLAYER}|${NAME}|${seq}|${hp}|100000|0|0|0|hash`;
+function effect(t: number, seq: string, hp: number, targetId = PLAYER, targetName = NAME): string {
+  return `37|${ts(t)}|${targetId}|${targetName}|${seq}|${hp}|100000|0|0|0|hash`;
 }
 
-function makeEngine() {
+function makeEngine(parseAA = false) {
   const engine = new KeigennLogEngine([], {
-    parseAA: false,
+    parseAA,
     parseDoT: false,
     actionCN: true,
     lang: "zhCn",
   });
   engine.setPrimaryPlayerFromOverlay(0x10000001);
-  engine.setPartyFromOverlay([{ id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 }]);
+  engine.setPartyFromOverlay([
+    { id: PLAYER, name: NAME, inParty: true, job: 21, level: 100 },
+    { id: PLAYER2, name: NAME2, inParty: true, job: 24, level: 100 },
+  ]);
   engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
   engine.processLine(`260|${ts(1000)}|1|1|hash`);
   return engine;
@@ -87,6 +93,46 @@ describe("37 结算血量回填", () => {
     expect(data.count).toBe(1);
     expect(data.settledHps[0]).toBe(-1);
   });
+
+  it("22 多目标同序号与 37 逆序结算均能准确回填", () => {
+    const engine = makeEngine();
+    engine.processLine(
+      hit(2000, "00002100", undefined, "ABCD", "Raidwide", {
+        lineType: "22",
+        targetId: PLAYER,
+        targetName: NAME,
+      }),
+    );
+    engine.processLine(
+      hit(2000, "00002100", undefined, "ABCD", "Raidwide", {
+        lineType: "22",
+        targetId: PLAYER2,
+        targetName: NAME2,
+      }),
+    );
+    // 逆序先结算 PLAYER2，再结算 PLAYER
+    engine.processLine(effect(2050, "00002100", 42000, PLAYER2, NAME2));
+    engine.processLine(effect(2060, "00002100", 61000, PLAYER, NAME));
+
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(2);
+    expect(Array.from(data.settledHps.subarray(0, 2))).toEqual([61000, 42000]);
+  });
+
+  it("超过 256 条待结算记录后淘汰最早条目", () => {
+    const engine = makeEngine();
+    for (let i = 0; i < 260; i++) {
+      const seq = (0x5000 + i).toString(16).toUpperCase().padStart(8, "0");
+      engine.processLine(hit(2000 + i * 10, seq));
+    }
+    // 最早的第 0 条已被淘汰，第 259 条仍在队列中
+    engine.processLine(effect(6000, "00005000", 12345));
+    engine.processLine(effect(6010, "00005103", 54321));
+
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.settledHps[0]).toBe(-1);
+    expect(data.settledHps[259]).toBe(54321);
+  });
 });
 
 describe("21 伤害效果槽", () => {
@@ -101,9 +147,9 @@ describe("21 伤害效果槽", () => {
   });
 });
 
-describe("parseAA=false 过滤", () => {
+describe("parseAA 过滤", () => {
   it("unknown_ 技能不会因为被替换为「攻击」而被误判为平 A 丢弃", () => {
-    const engine = makeEngine();
+    const engine = makeEngine(false);
     // 0xBAB0 在中文表里有非平 A 名称；0xFFFFFE 不在中文表里
     engine.processLine(hit(2000, "00004000", undefined, "BAB0", "unknown_bab0"));
     engine.processLine(hit(2100, "00004001", undefined, "FFFFFE", "unknown_fffffe"));
@@ -111,13 +157,21 @@ describe("parseAA=false 过滤", () => {
     expect(data.count).toBe(2);
   });
 
-  it("真正的平 A 技能依然会被 parseAA=false 过滤", () => {
-    const engine = makeEngine();
-    engine.processLine(hit(2000, "00004010", undefined, "7", "Attack"));
+  it("真正的平 A 技能依然会被 parseAA=false 过滤（含首次出现的 unknown_7）", () => {
+    const engine = makeEngine(false);
+    // 首次直接以 unknown_7 出现，不依赖前置缓存
+    engine.processLine(hit(2000, "00004010", undefined, "7", "unknown_7"));
     engine.processLine(hit(2100, "00004011", undefined, "8", "攻击"));
-    // ID 7 在中文表里对应「攻击」，即便原名是 unknown_7 也应按平 A 过滤
-    engine.processLine(hit(2200, "00004012", undefined, "7", "unknown_7"));
+    engine.processLine(hit(2200, "00004012", undefined, "9", "Attack"));
     const data = engine.getActiveEncounter().builder.data;
     expect(data.count).toBe(0);
+  });
+
+  it("parseAA=true 时真实平 A 和 unknown_ 技能均正常保留", () => {
+    const engine = makeEngine(true);
+    engine.processLine(hit(2000, "00004020", undefined, "7", "Attack"));
+    engine.processLine(hit(2100, "00004021", undefined, "BAB0", "unknown_bab0"));
+    const data = engine.getActiveEncounter().builder.data;
+    expect(data.count).toBe(2);
   });
 });
