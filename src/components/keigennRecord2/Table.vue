@@ -1964,6 +1964,9 @@ defineExpose({ scrollToBottom });
 }
 
 .target {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1976,10 +1979,10 @@ defineExpose({ scrollToBottom });
     width: auto;
     text-align: center;
     font-weight: normal;
-    right: 4px;
+    left: 50%;
     bottom: 0;
-    transform: scale(0.72);
-    transform-origin: right bottom;
+    transform: translateX(-50%) scale(0.8);
+    transform-origin: center bottom;
     text-shadow:
       -0.8px 0 0 black,
       0 0.8px 0 black,
@@ -2007,21 +2010,13 @@ defineExpose({ scrollToBottom });
 
     &.cj1 {
       top: 1px;
-      left: -2px;
-    }
-
-    &.cj2 {
-      right: 4px;
     }
 
     &.cj3 {
-      width: 32px;
-      height: 28px;
-      top: 1px;
-    }
-
-    &.cj4 {
-      right: 2px;
+      width: 36px;
+      height: 32px;
+      flex-shrink: 0;
+      margin: -2px 0;
     }
   }
 
@@ -2030,31 +2025,21 @@ defineExpose({ scrollToBottom });
     padding-bottom: 3px;
 
     .has-duplicate {
-      right: 2px;
       bottom: 3px;
     }
 
     .jobIcon {
       width: 22px;
       height: 22px;
-      left: auto;
-      right: auto;
 
       &.cj1 {
         top: 1px;
       }
 
-      &.cj2 {
-        width: 20px;
-        height: 20px;
-        top: 1px;
-      }
-
       &.cj3 {
-        width: 32px;
-        height: 28px;
-        margin: -3px 0 -2px;
-        top: 1px;
+        width: 33px;
+        height: 29px;
+        margin: -2px 0;
       }
     }
   }
