@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { Lang } from "@/types/lang";
+import type { KeigennColumnKey } from "@/utils/keigennRecord2";
 import { ZoomIn } from "@element-plus/icons-vue";
 import { ElIcon, ElMessage, ElPopconfirm } from "element-plus";
 import { computed, nextTick, onUnmounted, ref } from "vue";
+import { VueDraggable } from "vue-draggable-plus";
 import AmountDetailView from "@/components/keigennRecord2/AmountDetailView.vue";
 import DeathRecapView from "@/components/keigennRecord2/DeathRecapView.vue";
+import DeathTemplateEditor from "@/components/keigennRecord2/DeathTemplateEditor.vue";
 import SettingLabel from "@/components/keigennRecord2/SettingLabel.vue";
 import SkillCooldownView from "@/components/keigennRecord2/SkillCooldownView.vue";
 import SkillSortPanel from "@/components/keigennRecord2/SkillSortPanel.vue";
@@ -21,7 +24,9 @@ import {
   getSkillLayoutPreviewSkills,
   getSkillLayoutPreviewTargetId,
 } from "@/utils/keigennPreview";
-import { getCachedJobIconUrl } from "@/utils/keigennRecord2";
+import { getKeigenn } from "@/utils/keigenn";
+import { getCachedJobIconUrl, getEffectiveColumnOrder } from "@/utils/keigennRecord2";
+import { getIconSrcByFullIcon, handleImgError } from "@/utils/xivapi";
 
 const emit = defineEmits<{
   close: [];
@@ -38,6 +43,39 @@ const LANG_OPTIONS: { value: Lang; label: string }[] = [
   { value: "en", label: "English" },
   { value: "ja", label: "日本語" },
 ];
+
+const COLUMN_LABEL_KEYS: Record<KeigennColumnKey, string> = {
+  time: "keigennRecord.time",
+  action: "keigennRecord.action",
+  target: "keigennRecord.target",
+  amount: "keigennRecord.amount",
+  reduction: "keigennRecord.reduction",
+  keigenns: "keigennRecord.keigenns",
+  skills: "keigennRecord.settings.colSkills",
+};
+
+interface ColumnOrderItem {
+  key: KeigennColumnKey;
+  labelKey: string;
+}
+
+const orderedColumns = computed<ColumnOrderItem[]>(() =>
+  getEffectiveColumnOrder(userOptions.columnOrder).map((key) => ({
+    key,
+    labelKey: COLUMN_LABEL_KEYS[key],
+  })),
+);
+
+function handleColumnOrderUpdate(nextList: ColumnOrderItem[]) {
+  userOptions.columnOrder = nextList.map((item) => item.key);
+}
+
+const previewJobIcon = computed(() => getCachedJobIconUrl("Paladin", userOptions.iconType));
+
+const previewStatusIcons = ["4A7", "4A9", "A7B"]
+  .map((id) => getKeigenn(id))
+  .map((k) => (k ? getIconSrcByFullIcon(k.fullIcon) : ""))
+  .filter(Boolean);
 
 type SkillLayoutOption = "matrix" | "group" | "flat";
 type SliderPreviewKind = "skill" | "amount" | "death-recap";
@@ -206,15 +244,18 @@ function computeVerticalPreviewPos(triggerRect: DOMRect, previewRect: DOMRect) {
   const w = previewRect.width;
   const h = previewRect.height;
 
-  // 仅依据触发器在视口中的上下剩余空间决定方向，保证各选项预览方向一致
-  const preferBelow = vh - triggerRect.bottom >= triggerRect.top;
+  // 严格限制在触发行上方或下方剩余空间内，避免放大后反向遮挡滑块
+  const belowSpace = vh - triggerRect.bottom - gap - margin;
+  const aboveSpace = triggerRect.top - gap - margin;
+  const preferBelow = belowSpace >= aboveSpace;
+  const avail = Math.max(80, preferBelow ? belowSpace : aboveSpace);
   const top = preferBelow
-    ? Math.min(triggerRect.bottom + gap, Math.max(margin, vh - h - margin))
-    : Math.max(margin, triggerRect.top - gap - h);
+    ? triggerRect.bottom + gap
+    : Math.max(margin, triggerRect.top - gap - Math.min(h, avail));
 
   const centeredLeft = triggerRect.left + triggerRect.width / 2 - w / 2;
   const left = Math.max(margin, Math.min(centeredLeft, Math.max(margin, vw - w - margin)));
-  return { top, left };
+  return { top, left, maxHeight: `${Math.floor(avail)}px` };
 }
 
 function computeSidePreviewPos(panelRect: DOMRect, rowRect: DOMRect, previewRect: DOMRect) {
@@ -231,19 +272,25 @@ function computeSidePreviewPos(panelRect: DOMRect, rowRect: DOMRect, previewRect
     return {
       left: rightLeft,
       top: Math.max(margin, Math.min(rowRect.top, vh - h - margin)),
+      maxHeight: `${Math.max(80, vh - margin * 2)}px`,
     };
   }
   if (leftLeft >= margin) {
     return {
       left: leftLeft,
       top: Math.max(margin, Math.min(rowRect.top, vh - h - margin)),
+      maxHeight: `${Math.max(80, vh - margin * 2)}px`,
     };
   }
   return computeVerticalPreviewPos(rowRect, previewRect);
 }
 
+let previewRafId = 0;
+
 function positionSettingsPreview() {
-  nextTick(() => {
+  if (previewRafId) return;
+  previewRafId = requestAnimationFrame(() => {
+    previewRafId = 0;
     const el = settingsPreviewRef.value;
     const trigger = activePreviewTriggerEl;
     const state = settingsPreview.value;
@@ -260,9 +307,21 @@ function positionSettingsPreview() {
           )
         : computeVerticalPreviewPos(triggerRect, previewRect);
 
+    const nextTop = `${Math.round(pos.top)}px`;
+    const nextLeft = `${Math.round(pos.left)}px`;
+    const cur = settingsPreviewStyle.value;
+    if (
+      cur.top === nextTop &&
+      cur.left === nextLeft &&
+      cur.maxHeight === pos.maxHeight &&
+      cur.visibility === "visible"
+    ) {
+      return;
+    }
     settingsPreviewStyle.value = {
-      top: `${Math.round(pos.top)}px`,
-      left: `${Math.round(pos.left)}px`,
+      top: nextTop,
+      left: nextLeft,
+      maxHeight: pos.maxHeight,
       visibility: "visible",
     };
   });
@@ -283,11 +342,12 @@ function closeButtonPreview() {
 
 function openSliderPreview(target: SliderPreviewKind, event: Event) {
   isPointerOverSlider = true;
-  activePreviewTriggerEl = event.currentTarget as HTMLElement | null;
+  const el = event.currentTarget as HTMLElement | null;
+  activePreviewTriggerEl = (el?.closest(".setting-row") as HTMLElement | null) ?? el;
   const alreadySame =
     settingsPreview.value?.kind === "slider" && settingsPreview.value.target === target;
-  settingsPreview.value = { kind: "slider", target };
   if (!alreadySame) {
+    settingsPreview.value = { kind: "slider", target };
     settingsPreviewStyle.value = { top: "0px", left: "0px", visibility: "hidden" };
   }
   positionSettingsPreview();
@@ -298,7 +358,9 @@ function handleSliderInput(target: SliderPreviewKind, event: Event) {
     ".setting-row",
   ) as HTMLElement | null;
   if (row) activePreviewTriggerEl = row;
-  settingsPreview.value = { kind: "slider", target };
+  if (settingsPreview.value?.kind !== "slider" || settingsPreview.value.target !== target) {
+    settingsPreview.value = { kind: "slider", target };
+  }
   positionSettingsPreview();
 }
 
@@ -316,10 +378,14 @@ function handleSliderPointerDown(target: SliderPreviewKind, event: Event) {
     ".setting-row",
   ) as HTMLElement | null;
   if (row) activePreviewTriggerEl = row;
-  settingsPreview.value = { kind: "slider", target };
+  if (settingsPreview.value?.kind !== "slider" || settingsPreview.value.target !== target) {
+    settingsPreview.value = { kind: "slider", target };
+  }
   positionSettingsPreview();
   window.removeEventListener("pointerup", handleWindowSliderPointerUp);
+  window.removeEventListener("pointercancel", handleWindowSliderPointerUp);
   window.addEventListener("pointerup", handleWindowSliderPointerUp, { once: true });
+  window.addEventListener("pointercancel", handleWindowSliderPointerUp, { once: true });
 }
 
 function handleSliderMouseLeave() {
@@ -358,7 +424,9 @@ function copyActUrl() {
 }
 
 onUnmounted(() => {
+  if (previewRafId) cancelAnimationFrame(previewRafId);
   window.removeEventListener("pointerup", handleWindowSliderPointerUp);
+  window.removeEventListener("pointercancel", handleWindowSliderPointerUp);
 });
 </script>
 
@@ -386,9 +454,6 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-
-          <div class="settings-divider" />
-
           <div class="setting-row">
             <SettingLabel :label="$t('keigennRecord.settings.scale')" :reset-keys="['scale']" />
             <span class="setting-ctrl">
@@ -401,58 +466,6 @@ onUnmounted(() => {
                 @dblclick="resetUserOptionsByKeys(userOptions, ['scale'])"
               />
               <span class="setting-val">{{ Number(userOptions.scale).toFixed(2) }}</span>
-            </span>
-          </div>
-          <div
-            class="setting-row"
-            @mouseenter="openSliderPreview('amount', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
-            <SettingLabel
-              :label="$t('keigennRecord.settings.amountPopoverScale')"
-              :reset-keys="['amountPopoverScale']"
-            />
-            <span class="setting-ctrl">
-              <input
-                v-model.number="userOptions.amountPopoverScale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @pointerdown="handleSliderPointerDown('amount', $event)"
-                @input="handleSliderInput('amount', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['amountPopoverScale'])"
-              />
-              <span class="setting-val">{{
-                Number(userOptions.amountPopoverScale).toFixed(2)
-              }}</span>
-            </span>
-          </div>
-          <div
-            class="setting-row"
-            @mouseenter="openSliderPreview('death-recap', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
-            <SettingLabel
-              :label="$t('keigennRecord.settings.deathRecapPopoverScale')"
-              :reset-keys="['deathRecapPopoverScale']"
-            />
-            <span class="setting-ctrl">
-              <input
-                v-model.number="userOptions.deathRecapPopoverScale"
-                type="range"
-                min="0.6"
-                max="2"
-                step="0.05"
-                @pointerdown="handleSliderPointerDown('death-recap', $event)"
-                @input="handleSliderInput('death-recap', $event)"
-                @blur="handleSliderBlur"
-                @dblclick="resetUserOptionsByKeys(userOptions, ['deathRecapPopoverScale'])"
-              />
-              <span class="setting-val">{{
-                Number(userOptions.deathRecapPopoverScale).toFixed(2)
-              }}</span>
             </span>
           </div>
           <div class="setting-row">
@@ -469,6 +482,61 @@ onUnmounted(() => {
               <span class="setting-val">{{ Number(userOptions.opacity).toFixed(2) }}</span>
             </span>
           </div>
+          <div class="setting-row">
+            <SettingLabel :label="$t('keigennRecord.settings.orderTop')" :reset-keys="['order']" />
+            <input
+              type="checkbox"
+              :checked="userOptions.order === 'unshift'"
+              @change="
+                userOptions.order = ($event.target as HTMLInputElement).checked ? 'unshift' : 'push'
+              "
+            />
+          </div>
+          <div class="setting-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.minimize')"
+              :reset-keys="['minimize']"
+            />
+            <input v-model="userOptions.minimize" type="checkbox" />
+          </div>
+          <div class="setting-row setting-wrap-row setting-sub-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.minimizeStyle')"
+              :reset-keys="['minimizeStyle']"
+            />
+            <div class="choice-grid is-cols-2">
+              <button
+                type="button"
+                class="choice-option-btn"
+                :class="{ 'is-active': userOptions.minimizeStyle === 'text' }"
+                @click="userOptions.minimizeStyle = 'text'"
+              >
+                <span class="choice-option-key">1.</span>
+                <span class="minimize-sample is-text">
+                  <ElIcon :size="10">
+                    <ZoomIn />
+                  </ElIcon>
+                  <span>{{ $t("keigennRecord.minimizeLabel") }}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="choice-option-btn"
+                :class="{ 'is-active': userOptions.minimizeStyle === 'icon' }"
+                @click="userOptions.minimizeStyle = 'icon'"
+              >
+                <span class="choice-option-key">2.</span>
+                <span class="minimize-sample is-icon">
+                  <ElIcon :size="12">
+                    <ZoomIn />
+                  </ElIcon>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-divider" />
+
           <div class="setting-row setting-wrap-row">
             <SettingLabel
               :label="$t('keigennRecord.settings.targetType')"
@@ -523,40 +591,163 @@ onUnmounted(() => {
             />
             <input v-model="userOptions.showTargetHpBar" type="checkbox" />
           </div>
-          <div class="setting-row setting-wrap-row">
+          <div class="setting-row setting-stack-row">
             <SettingLabel
-              :label="$t('keigennRecord.settings.minimizeStyle')"
-              :reset-keys="['minimizeStyle']"
+              :label="$t('keigennRecord.settings.deathTemplate')"
+              :reset-keys="['deathTemplate']"
             />
-            <div class="choice-grid is-cols-2">
-              <button
-                type="button"
-                class="choice-option-btn"
-                :class="{ 'is-active': userOptions.minimizeStyle === 'text' }"
-                @click="userOptions.minimizeStyle = 'text'"
+            <DeathTemplateEditor v-model="userOptions.deathTemplate" />
+          </div>
+          <div class="setting-row setting-stack-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.columnOrder')"
+              :reset-keys="['columnOrder']"
+            />
+            <div class="table-live-preview">
+              <VueDraggable
+                :model-value="orderedColumns"
+                :animation="140"
+                :force-fallback="true"
+                :fallback-on-body="true"
+                :fallback-tolerance="3"
+                fallback-class="keigenn-col-drag-fallback"
+                ghost-class="keigenn-col-drag-ghost"
+                chosen-class="keigenn-col-drag-chosen"
+                class="preview-cols"
+                @update:model-value="handleColumnOrderUpdate"
               >
-                <span class="choice-option-key">1.</span>
-                <span class="minimize-sample is-text">
-                  <ElIcon :size="10">
-                    <ZoomIn />
-                  </ElIcon>
-                  <span>{{ $t("keigennRecord.minimizeLabel") }}</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                class="choice-option-btn"
-                :class="{ 'is-active': userOptions.minimizeStyle === 'icon' }"
-                @click="userOptions.minimizeStyle = 'icon'"
-              >
-                <span class="choice-option-key">2.</span>
-                <span class="minimize-sample is-icon">
-                  <ElIcon :size="12">
-                    <ZoomIn />
-                  </ElIcon>
-                </span>
-              </button>
+                <div
+                  v-for="col in orderedColumns"
+                  :key="col.key"
+                  class="preview-col"
+                  :class="`is-${col.key}`"
+                >
+                  <span class="preview-head-cell">
+                    <template v-if="col.key === 'skills'">
+                      <svg viewBox="0 0 1024 1024" width="12" height="12" aria-hidden="true">
+                        <path
+                          fill="currentColor"
+                          d="M512 896a384 384 0 1 0 0-768 384 384 0 0 0 0 768zm0 64a448 448 0 1 1 0-896 448 448 0 0 1 0 896z"
+                        />
+                        <path
+                          fill="currentColor"
+                          d="M480 256a32 32 0 0 1 32 32v256a32 32 0 0 1-64 0V288a32 32 0 0 1 32-32z"
+                        />
+                        <path
+                          fill="currentColor"
+                          d="M480 512h256q32 0 32 32t-32 32H480q-32 0-32-32t32-32z"
+                        />
+                      </svg>
+                    </template>
+                    <template v-else>{{ $t(col.labelKey) }}</template>
+                  </span>
+                  <span class="preview-body-cell">
+                    <template v-if="col.key === 'time'">01:20</template>
+                    <template v-else-if="col.key === 'action'">{{
+                      userOptions.actionCN ? "死刑" : "Tankbuster"
+                    }}</template>
+                    <span v-else-if="col.key === 'target'" class="preview-target">
+                      <img
+                        v-if="userOptions.targetType === 'icon' && previewJobIcon"
+                        :src="previewJobIcon"
+                        class="preview-job-icon"
+                        alt=""
+                      />
+                      <span v-else>PLD</span>
+                      <span v-if="userOptions.showTargetHpBar" class="preview-hp-bar">
+                        <span class="preview-hp-fill" />
+                      </span>
+                    </span>
+                    <span v-else-if="col.key === 'amount'" class="preview-amount">84,210</span>
+                    <span v-else-if="col.key === 'reduction'" class="preview-reduction">35%</span>
+                    <span v-else-if="col.key === 'keigenns'" class="preview-status-icons">
+                      <img
+                        v-for="(src, sIdx) in previewStatusIcons"
+                        :key="sIdx"
+                        :src="src"
+                        class="preview-status-icon"
+                        alt=""
+                        draggable="false"
+                        @error="handleImgError"
+                      />
+                    </span>
+                    <svg
+                      v-else
+                      class="preview-clock-icon"
+                      viewBox="0 0 1024 1024"
+                      width="12"
+                      height="12"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="currentColor"
+                        d="M512 896a384 384 0 1 0 0-768 384 384 0 0 0 0 768zm0 64a448 448 0 1 1 0-896 448 448 0 0 1 0 896z"
+                      />
+                      <path
+                        fill="currentColor"
+                        d="M480 256a32 32 0 0 1 32 32v256a32 32 0 0 1-64 0V288a32 32 0 0 1 32-32z"
+                      />
+                      <path
+                        fill="currentColor"
+                        d="M480 512h256q32 0 32 32t-32 32H480q-32 0-32-32t32-32z"
+                      />
+                    </svg>
+                  </span>
+                </div>
+              </VueDraggable>
             </div>
+          </div>
+          <div class="setting-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.amountPopoverScale')"
+              :reset-keys="['amountPopoverScale']"
+            />
+            <span
+              class="setting-ctrl"
+              @mouseenter="openSliderPreview('amount', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
+              <input
+                v-model.number="userOptions.amountPopoverScale"
+                type="range"
+                min="0.6"
+                max="2"
+                step="0.05"
+                @pointerdown="handleSliderPointerDown('amount', $event)"
+                @input="handleSliderInput('amount', $event)"
+                @blur="handleSliderBlur"
+                @dblclick="resetUserOptionsByKeys(userOptions, ['amountPopoverScale'])"
+              />
+              <span class="setting-val">{{
+                Number(userOptions.amountPopoverScale).toFixed(2)
+              }}</span>
+            </span>
+          </div>
+          <div class="setting-row">
+            <SettingLabel
+              :label="$t('keigennRecord.settings.deathRecapPopoverScale')"
+              :reset-keys="['deathRecapPopoverScale']"
+            />
+            <span
+              class="setting-ctrl"
+              @mouseenter="openSliderPreview('death-recap', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
+              <input
+                v-model.number="userOptions.deathRecapPopoverScale"
+                type="range"
+                min="0.6"
+                max="2"
+                step="0.05"
+                @pointerdown="handleSliderPointerDown('death-recap', $event)"
+                @input="handleSliderInput('death-recap', $event)"
+                @blur="handleSliderBlur"
+                @dblclick="resetUserOptionsByKeys(userOptions, ['deathRecapPopoverScale'])"
+              />
+              <span class="setting-val">{{
+                Number(userOptions.deathRecapPopoverScale).toFixed(2)
+              }}</span>
+            </span>
           </div>
 
           <div class="settings-divider" />
@@ -593,23 +784,6 @@ onUnmounted(() => {
             />
             <input v-model="userOptions.parseDoT" type="checkbox" />
           </div>
-          <div class="setting-row">
-            <SettingLabel :label="$t('keigennRecord.settings.orderTop')" :reset-keys="['order']" />
-            <input
-              type="checkbox"
-              :checked="userOptions.order === 'unshift'"
-              @change="
-                userOptions.order = ($event.target as HTMLInputElement).checked ? 'unshift' : 'push'
-              "
-            />
-          </div>
-          <div class="setting-row">
-            <SettingLabel
-              :label="$t('keigennRecord.settings.minimize')"
-              :reset-keys="['minimize']"
-            />
-            <input v-model="userOptions.minimize" type="checkbox" />
-          </div>
 
           <div class="settings-divider" />
 
@@ -642,16 +816,16 @@ onUnmounted(() => {
             />
             <input v-model="userOptions.singleInBoth" type="checkbox" />
           </div>
-          <div
-            class="setting-row"
-            @mouseenter="openSliderPreview('skill', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
+          <div class="setting-row">
             <SettingLabel
               :label="$t(activeIconSizeMeta.labelKey)"
               :reset-keys="[activeIconSizeMeta.key]"
             />
-            <span class="setting-ctrl">
+            <span
+              class="setting-ctrl"
+              @mouseenter="openSliderPreview('skill', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
               <input
                 v-model.number="userOptions[activeIconSizeMeta.key]"
                 type="range"
@@ -666,17 +840,16 @@ onUnmounted(() => {
               <span class="setting-val">{{ userOptions[activeIconSizeMeta.key] }}px</span>
             </span>
           </div>
-          <div
-            v-if="userOptions.skillLayout === 'matrix'"
-            class="setting-row setting-wrap-row"
-            @mouseenter="openSliderPreview('skill', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
+          <div v-if="userOptions.skillLayout === 'matrix'" class="setting-row setting-wrap-row">
             <SettingLabel
               :label="$t('keigennRecord.settings.skillColsMatrix')"
               :reset-keys="['skillColsMatrixParty', 'skillColsMatrixOther', 'skillColsMatrixSelf']"
             />
-            <div class="col-limit-group">
+            <div
+              class="col-limit-group"
+              @mouseenter="openSliderPreview('skill', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
               <div v-for="col in MATRIX_COL_LIMIT_META" :key="col.key" class="col-limit-item">
                 <span class="col-limit-label">{{ $t(col.labelKey) }}</span>
                 <input
@@ -692,17 +865,16 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <div
-            v-else
-            class="setting-row"
-            @mouseenter="openSliderPreview('skill', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
+          <div v-else class="setting-row">
             <SettingLabel
               :label="$t(activeLinearColLimitMeta.labelKey)"
               :reset-keys="[activeLinearColLimitMeta.key]"
             />
-            <span class="setting-ctrl">
+            <span
+              class="setting-ctrl"
+              @mouseenter="openSliderPreview('skill', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
               <input
                 v-model.number="userOptions[activeLinearColLimitMeta.key]"
                 type="range"
@@ -717,16 +889,16 @@ onUnmounted(() => {
               <span class="setting-val">{{ userOptions[activeLinearColLimitMeta.key] }}</span>
             </span>
           </div>
-          <div
-            class="setting-row"
-            @mouseenter="openSliderPreview('skill', $event)"
-            @mouseleave="handleSliderMouseLeave"
-          >
+          <div class="setting-row">
             <SettingLabel
               :label="$t('keigennRecord.settings.skillPopoverScale')"
               :reset-keys="['skillPopoverScale']"
             />
-            <span class="setting-ctrl">
+            <span
+              class="setting-ctrl"
+              @mouseenter="openSliderPreview('skill', $event)"
+              @mouseleave="handleSliderMouseLeave"
+            >
               <input
                 v-model.number="userOptions.skillPopoverScale"
                 type="range"
@@ -880,7 +1052,7 @@ onUnmounted(() => {
 
 .settings-panel {
   width: 100%;
-  max-width: 376px;
+  max-width: 404px;
   max-height: calc(100vh - 16px);
   display: flex;
   flex-direction: column;
@@ -962,18 +1134,31 @@ onUnmounted(() => {
   }
 
   &.setting-wrap-row {
-    flex-wrap: wrap;
-    row-gap: 4px;
+    flex-wrap: nowrap;
+
+    > :first-child {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     > :last-child {
       margin-left: auto;
-      max-width: 100%;
+      flex-shrink: 0;
     }
   }
 
   &.setting-sub-row {
     padding-left: 10px;
     border-left: 2px solid rgba(255, 255, 255, 0.14);
+  }
+
+  &.setting-stack-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
   }
 
   input[type="checkbox"] {
@@ -1041,7 +1226,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   justify-content: flex-end;
 }
 
@@ -1053,7 +1239,8 @@ onUnmounted(() => {
 .col-limit-group {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   justify-content: flex-end;
   gap: 4px 6px;
 }
@@ -1214,9 +1401,213 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 8px;
 }
+
+.table-live-preview {
+  flex-shrink: 0;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.preview-cols {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+}
+
+.preview-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: grab;
+  border-radius: 2px;
+  transition: background-color 0.12s ease;
+
+  &:hover {
+    background: rgba(76, 141, 246, 0.08);
+
+    .preview-head-cell {
+      color: #ffffff;
+      background: rgba(76, 141, 246, 0.16);
+      border-style: solid;
+      border-color: rgba(76, 141, 246, 0.6);
+    }
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &.is-time {
+    flex: 0 0 40px;
+  }
+
+  &.is-action {
+    flex: 1.2 1 0;
+  }
+
+  &.is-target {
+    flex: 0 0 38px;
+  }
+
+  &.is-amount {
+    flex: 0 0 50px;
+
+    .preview-body-cell {
+      justify-content: flex-end;
+    }
+  }
+
+  &.is-reduction {
+    flex: 0 0 38px;
+
+    .preview-body-cell {
+      justify-content: flex-end;
+      padding-right: 4px;
+    }
+  }
+
+  &.is-keigenns {
+    flex: 1 1 0;
+
+    .preview-body-cell {
+      justify-content: flex-start;
+      padding-left: 4px;
+    }
+  }
+
+  &.is-skills {
+    flex: 0 0 24px;
+  }
+}
+
+.preview-head-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 2px;
+  color: #c5ccd6;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.preview-body-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 2px;
+  color: #dbe2ec;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-target {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+}
+
+.preview-job-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.preview-hp-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.preview-hp-fill {
+  display: block;
+  width: 68%;
+  height: 100%;
+  background: #4ade80;
+}
+
+.preview-amount {
+  color: #f87171;
+}
+
+.preview-reduction {
+  color: #86efac;
+}
+
+.preview-status-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.preview-status-icon {
+  width: 16px;
+  height: 21px;
+  object-fit: cover;
+  border-radius: 1px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.preview-clock-icon {
+  color: #c5ccd6;
+  opacity: 0.72;
+}
+
+.keigenn-col-drag-ghost {
+  opacity: 0.25 !important;
+}
+
+.keigenn-col-drag-chosen {
+  opacity: 0.95;
+}
 </style>
 
 <style lang="scss">
+.keigenn-col-drag-fallback {
+  z-index: 5200 !important;
+  opacity: 0.96 !important;
+  pointer-events: none !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.72) !important;
+  outline: 1.5px solid #4c8df6;
+  border-radius: 3px;
+  background: #232833 !important;
+  color: #eef2f7 !important;
+  font-family:
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "PingFang SC",
+    system-ui,
+    -apple-system,
+    sans-serif !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
 .keigenn-settings-popconfirm.el-popper {
   z-index: 4200 !important;
   background: #23262d !important;
@@ -1267,9 +1658,10 @@ onUnmounted(() => {
   position: fixed;
   z-index: 4100;
   pointer-events: none;
+  width: max-content;
   max-width: calc(100vw - 12px);
   max-height: calc(100vh - 12px);
-  overflow: hidden;
+  overflow: auto;
   background: rgb(24, 25, 29);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 4px;
@@ -1285,9 +1677,6 @@ onUnmounted(() => {
     font-size: 12px;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
-    max-width: 100%;
-    max-height: calc((100vh - 12px) / var(--preview-scale, 1));
-    overflow-y: auto;
     box-sizing: border-box;
   }
 }

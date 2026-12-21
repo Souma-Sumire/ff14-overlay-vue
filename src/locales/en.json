@@ -442,7 +442,10 @@
       "cancel": "Cancel",
       "copyActUrl": "Copy ACT URL with Settings",
       "copyActSuccess": "ACT URL Copied",
-      "clearedRecords": "Records Cleared"
+      "clearedRecords": "Records Cleared",
+      "columnOrder": "Column Order",
+      "colSkills": "CD",
+      "deathTemplate": "Death Row Template"
     }
   },
   "keySkillTimer": {

@@ -6,6 +6,7 @@ import type {
   DeathRecapRow,
   DeathRecapSummary,
   EncounterSkillHistory,
+  KeySkillSnapshot,
   RowPreCalculated,
   RowVO,
   Status,
@@ -32,12 +33,15 @@ import {
 } from "@/modules/keigennColumnar";
 import { useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { copyToClipboard } from "@/utils/clipboard";
+import type { DeathTemplateParam, KeigennColumnKey } from "@/utils/keigennRecord2";
 import {
   decodeColumnarRow,
   DEFAULT_JOB_SORT_INDEX,
   formatThousands,
   getCachedJobIconUrl,
+  getEffectiveColumnOrder,
   getRowPreCalculated,
+  parseDeathTemplate,
   resolveRowKeySkills,
 } from "@/utils/keigennRecord2";
 import Util from "@/utils/util";
@@ -83,7 +87,7 @@ function getNarrowFixedColWidths(lang: string) {
   return {
     target,
     amount,
-    total: 38 + target + amount + 32 + 22 + 6,
+    total: 38 + target + amount + 34 + 22 + 6,
   };
 }
 
@@ -137,7 +141,7 @@ const colWidths = computed(() => {
     action: Math.min(actionWidth.value, maxNarrowAction),
     target: narrowCols.target,
     amount: narrowCols.amount,
-    reduction: 32,
+    reduction: 34,
     skills: 22,
     keigennsMin: NARROW_MIN_KEIGENNS_WIDTH,
   };
@@ -160,6 +164,7 @@ const hoveredRecapStatus = ref<{
   duration: string;
   effect: ReturnType<typeof getStatusEffect>;
 } | null>(null);
+const hoveredSkillDetail = ref<KeySkillSnapshot | null>(null);
 const recapStatusPopover = ref<HTMLElement | null>(null);
 const recapStatusPopoverStyle = ref<Record<string, string>>({
   top: "0px",
@@ -169,16 +174,24 @@ const recapStatusPopoverStyle = ref<Record<string, string>>({
 let recapRawRows = new Map<string, RowVO>();
 const popoverVisible = ref(false);
 const popoverStyle = ref<Record<string, string>>({ top: "0px", left: "0px", visibility: "hidden" });
+let autoScrollTargetTop: number | null = null;
 
 function clearRecapStatusHover() {
   hoveredRecapStatus.value = null;
+  hoveredSkillDetail.value = null;
 }
 
 function closePopover() {
   popoverVisible.value = false;
   isPopoverPinned.value = false;
+  hoveredRow.value = null;
+  tooltipMode.value = null;
   clearRecapStatusHover();
   recapRawRows.clear();
+}
+
+function togglePopoverPin() {
+  isPopoverPinned.value = !isPopoverPinned.value;
 }
 
 const recapRows = shallowRef<DeathRecapRow[]>([]);
@@ -195,6 +208,23 @@ const deathByTerrainText = computed(() =>
   }),
 );
 const deathRecapText = computed(() => t("keigennRecord.deathRecap"));
+
+const columnOrderMap = computed<Record<KeigennColumnKey, number>>(
+  () =>
+    Object.fromEntries(
+      getEffectiveColumnOrder(userOptions.columnOrder).map((key, idx) => [key, idx]),
+    ) as Record<KeigennColumnKey, number>,
+);
+
+const deathTemplateParts = computed(() => parseDeathTemplate(userOptions.deathTemplate));
+
+function getDeathTemplateParamValue(slot: VisibleSlot, key: DeathTemplateParam): string {
+  return {
+    target: userOptions.anonymous ? slot.row.job : slot.row.target,
+    source: slot.row.source === "地形杀" ? t("keigennRecord.deathTerrain") : slot.row.source,
+    action: slot.deathAction ?? "",
+  }[key];
+}
 
 const totalRowCount = computed(() => props.view.count);
 
@@ -463,7 +493,7 @@ function positionRecapStatusPopover(triggerEl: HTMLElement) {
 
   nextTick(() => {
     const el = recapStatusPopover.value;
-    if (!hoveredRecapStatus.value || !el) return;
+    if ((!hoveredRecapStatus.value && !hoveredSkillDetail.value) || !el) return;
 
     const rect = triggerEl.getBoundingClientRect();
     const popRect = el.getBoundingClientRect();
@@ -511,6 +541,46 @@ function setRecapStatusHover(
     positionRecapStatusPopover(triggerEl);
   }
 }
+
+function setSkillHover(skill: KeySkillSnapshot, event: MouseEvent) {
+  hoveredRecapStatus.value = null;
+  hoveredSkillDetail.value = skill;
+  const triggerEl = event.currentTarget as HTMLElement | null;
+  if (triggerEl) {
+    positionRecapStatusPopover(triggerEl);
+  }
+}
+
+const hoveredSkillSubInfo = computed(() => {
+  const s = hoveredSkillDetail.value;
+  if (!s) return null;
+  const owner = userOptions.anonymous ? s.ownerJobName : s.ownerName;
+  const parts = [owner];
+  if (s.jobResource !== undefined) {
+    parts.push(s.resourceCost ? `${s.jobResource}/${s.resourceCost}` : String(s.jobResource));
+  }
+  const hasCharges = (s.maxCharges ?? 0) > 1;
+  const chargeText = hasCharges ? `${s.chargesReady ?? 0}/${s.maxCharges}` : "";
+  const statusLabel = s.ready ? t("keigennRecord.ready") : t("keigennRecord.coolingDown");
+  const statusValue = s.ready
+    ? s.recastLeft > 0
+      ? chargeText
+        ? `${chargeText} · ${s.recastLeft}s`
+        : `${s.recastLeft}s`
+      : chargeText
+    : s.recastLeft > 0
+      ? `${s.recastLeft}s`
+      : "";
+  return {
+    icon: s.icon,
+    name: s.name,
+    duration: s.recast1000ms > 0 ? String(s.recast1000ms) : "",
+    sub: parts.filter(Boolean).join(" · "),
+    statusLabel,
+    statusValue,
+    isCooldown: !s.ready,
+  };
+});
 
 function positionPopover(triggerEl: HTMLElement, mode: string) {
   popoverStyle.value = {
@@ -598,28 +668,35 @@ function handleHover(
     updateRecapData(row, rowIdx);
   }
   hoveredRow.value = row;
-  positionPopover(triggerEl, mode);
   popoverVisible.value = true;
+  positionPopover(triggerEl, mode);
 }
 
-function pinDeathRecap(row: RowVO, rowIdx: number, triggerEl: HTMLElement) {
+function pinRowPopover(
+  row: RowVO,
+  rowIdx: number,
+  mode: "death-recap" | "skills",
+  triggerEl: HTMLElement,
+) {
   if (
     isPopoverPinned.value &&
     popoverVisible.value &&
-    tooltipMode.value === "death-recap" &&
+    tooltipMode.value === mode &&
     hoveredRow.value?.key === row.key
   ) {
-    closePopover();
+    isPopoverPinned.value = false;
     return;
   }
-  tooltipMode.value = "death-recap";
+  tooltipMode.value = mode;
   hoveredStatusIndex.value = -1;
-  hoveredRecapStatus.value = null;
-  updateRecapData(row, rowIdx);
+  clearRecapStatusHover();
+  if (mode === "death-recap") {
+    updateRecapData(row, rowIdx);
+  }
   hoveredRow.value = row;
   isPopoverPinned.value = true;
   popoverVisible.value = true;
-  positionPopover(triggerEl, "death-recap");
+  positionPopover(triggerEl, mode);
 }
 
 function applyHoverTarget(el: EventTarget | null) {
@@ -703,8 +780,15 @@ function handleBodyScroll() {
   if (contextMenuVisible.value) {
     contextMenuVisible.value = false;
   }
-  if (!isPopoverPinned.value && popoverVisible.value) {
-    popoverVisible.value = false;
+  const bodyEl = scrollBodyRef.value;
+  const isAutoScroll =
+    autoScrollTargetTop !== null &&
+    bodyEl !== null &&
+    Math.abs(bodyEl.scrollTop - autoScrollTargetTop) <= 1;
+  if (isAutoScroll) {
+    autoScrollTargetTop = null;
+  } else if (popoverVisible.value) {
+    closePopover();
   }
   if (!isScrolling.value) {
     isScrolling.value = true;
@@ -768,11 +852,15 @@ onClickOutside(contextMenu, () => {
   contextMenuVisible.value = false;
 });
 
-onClickOutside(singletonPopover, () => {
-  if (isPopoverPinned.value) {
-    closePopover();
-  }
-});
+onClickOutside(
+  singletonPopover,
+  () => {
+    if (isPopoverPinned.value) {
+      closePopover();
+    }
+  },
+  { ignore: ['[data-action="pin-death-recap"]', '[data-action="pin-skills"]'] },
+);
 
 const isResizing = ref(false);
 let startX = 0;
@@ -1032,9 +1120,17 @@ function handleBodyClick(e: MouseEvent) {
     e.stopPropagation();
     const action = actionEl.dataset.action;
     if (action === "pin-death-recap") {
-      pinDeathRecap(rowData, physIdx, actionEl);
+      pinRowPopover(rowData, physIdx, "death-recap", actionEl);
       return;
     }
+    if (action === "pin-skills") {
+      pinRowPopover(rowData, physIdx, "skills", actionEl);
+      return;
+    }
+  }
+
+  if (target?.closest(".col-skills")) {
+    return;
   }
 
   if (rowData.type === "death") {
@@ -1062,11 +1158,15 @@ function scrollToBottom() {
   const bodyEl = scrollBodyRef.value;
   if (!bodyEl) return;
   const maxTop = Math.max(0, totalHeight.value - bodyEl.clientHeight);
+  if (Math.abs(bodyEl.scrollTop - maxTop) > 1) {
+    autoScrollTargetTop = maxTop;
+  }
   bodyEl.scrollTop = maxTop;
   syncScrollRange(maxTop);
 }
 
 const popoverScaleStyle = computed(() => {
+  if (!popoverVisible.value) return {};
   const baseScale =
     Number.isFinite(userOptions.scale) && userOptions.scale > 0 ? userOptions.scale : 1;
   let extraScale = 1;
@@ -1154,10 +1254,18 @@ defineExpose({ scrollToBottom });
         role="table"
       >
         <div class="keigenn-table-header-row keigenn-table-header" role="row">
-          <div class="keigenn-header-cell col-time is-align-center" role="columnheader">
+          <div
+            class="keigenn-header-cell col-time is-align-center"
+            role="columnheader"
+            :style="{ order: columnOrderMap.time }"
+          >
             <div class="header-static header-time">{{ t("keigennRecord.time") }}</div>
           </div>
-          <div class="keigenn-header-cell col-action is-align-center" role="columnheader">
+          <div
+            class="keigenn-header-cell col-action is-align-center"
+            role="columnheader"
+            :style="{ order: columnOrderMap.action }"
+          >
             <div class="header-action-container">
               <FilterHeader
                 :model-value="actionFilter"
@@ -1173,7 +1281,11 @@ defineExpose({ scrollToBottom });
               />
             </div>
           </div>
-          <div class="keigenn-header-cell col-target is-align-center" role="columnheader">
+          <div
+            class="keigenn-header-cell col-target is-align-center"
+            role="columnheader"
+            :style="{ order: columnOrderMap.target }"
+          >
             <FilterHeader
               :model-value="targetFilter"
               :options="targetOptions"
@@ -1183,16 +1295,32 @@ defineExpose({ scrollToBottom });
               @update="(v: string) => (targetFilter = v)"
             />
           </div>
-          <div class="keigenn-header-cell col-amount is-align-right" role="columnheader">
+          <div
+            class="keigenn-header-cell col-amount is-align-right"
+            role="columnheader"
+            :style="{ order: columnOrderMap.amount }"
+          >
             <div class="header-static">{{ t("keigennRecord.amount") }}</div>
           </div>
-          <div class="keigenn-header-cell col-reduction is-align-right" role="columnheader">
+          <div
+            class="keigenn-header-cell col-reduction is-align-right"
+            role="columnheader"
+            :style="{ order: columnOrderMap.reduction }"
+          >
             <div class="header-static header-reduction">{{ t("keigennRecord.reduction") }}</div>
           </div>
-          <div class="keigenn-header-cell col-keigenns is-align-left" role="columnheader">
+          <div
+            class="keigenn-header-cell col-keigenns is-align-left"
+            role="columnheader"
+            :style="{ order: columnOrderMap.keigenns }"
+          >
             <div class="header-static">{{ t("keigennRecord.keigenns") }}</div>
           </div>
-          <div class="keigenn-header-cell col-skills is-align-center" role="columnheader" />
+          <div
+            class="keigenn-header-cell col-skills is-align-center"
+            role="columnheader"
+            :style="{ order: columnOrderMap.skills }"
+          />
         </div>
 
         <div
@@ -1223,7 +1351,7 @@ defineExpose({ scrollToBottom });
                 </div>
                 <div class="keigenn-row-cell death-row-content" role="cell">
                   <div class="death-message-left">
-                    <span class="death-skull">💀</span>
+                    <span v-if="deathTemplateParts.length === 0" class="death-skull">💀</span>
                     <img
                       v-if="slot.jobIconSrc"
                       :class="['death-job-icon', `cj${userOptions.iconType}`]"
@@ -1232,19 +1360,37 @@ defineExpose({ scrollToBottom });
                       decoding="async"
                       @error="handleJobImgError"
                     />
-                    <span class="death-target-name">{{
-                      userOptions.anonymous ? slot.row.job : slot.row.target
-                    }}</span>
-                    <span class="death-cause">{{
-                      slot.row.source === "地形杀"
-                        ? deathByTerrainText
-                        : slot.deathAction
-                          ? t("keigennRecord.deathBySourceAction", {
-                              source: slot.row.source,
-                              action: slot.deathAction,
-                            })
-                          : t("keigennRecord.deathBySource", { source: slot.row.source })
-                    }}</span>
+                    <template v-if="deathTemplateParts.length > 0">
+                      <span class="death-custom-text">
+                        <template v-for="(part, pIdx) in deathTemplateParts" :key="pIdx">
+                          <span
+                            v-if="part.kind === 'param' && part.key === 'target'"
+                            class="death-target-name"
+                          >
+                            {{ getDeathTemplateParamValue(slot, part.key) }}
+                          </span>
+                          <span v-else-if="part.kind === 'param'" class="death-cause">
+                            {{ getDeathTemplateParamValue(slot, part.key) }}
+                          </span>
+                          <span v-else class="death-cause">{{ part.value }}</span>
+                        </template>
+                      </span>
+                    </template>
+                    <template v-else>
+                      <span class="death-target-name">{{
+                        userOptions.anonymous ? slot.row.job : slot.row.target
+                      }}</span>
+                      <span class="death-cause">{{
+                        slot.row.source === "地形杀"
+                          ? deathByTerrainText
+                          : slot.deathAction
+                            ? t("keigennRecord.deathBySourceAction", {
+                                source: slot.row.source,
+                                action: slot.deathAction,
+                              })
+                            : t("keigennRecord.deathBySource", { source: slot.row.source })
+                      }}</span>
+                    </template>
                   </div>
                   <div class="death-recap-right">
                     <span
@@ -1279,6 +1425,7 @@ defineExpose({ scrollToBottom });
                       class="view-icon"
                       :data-row-index="slot.physIndex"
                       data-hover-mode="skills"
+                      data-action="pin-skills"
                     >
                       <svg viewBox="0 0 1024 1024" width="12" height="12" aria-hidden="true">
                         <path
@@ -1300,15 +1447,24 @@ defineExpose({ scrollToBottom });
               </template>
 
               <template v-else>
-                <div class="keigenn-row-cell col-time is-align-center" role="cell">
+                <div
+                  class="keigenn-row-cell col-time is-align-center"
+                  role="cell"
+                  :style="{ order: columnOrderMap.time }"
+                >
                   {{ slot.row.time }}
                 </div>
-                <div class="keigenn-row-cell col-action is-align-center" role="cell">
+                <div
+                  class="keigenn-row-cell col-action is-align-center"
+                  role="cell"
+                  :style="{ order: columnOrderMap.action }"
+                >
                   <span class="action-name-text">{{ String(slot.row[actionKey] ?? "") }}</span>
                 </div>
                 <div
                   class="keigenn-row-cell col-target is-align-center"
                   role="cell"
+                  :style="{ order: columnOrderMap.target }"
                   :data-row-index="slot.physIndex"
                   data-hover-mode="amount"
                 >
@@ -1353,6 +1509,7 @@ defineExpose({ scrollToBottom });
                 <div
                   class="keigenn-row-cell col-amount is-align-right"
                   role="cell"
+                  :style="{ order: columnOrderMap.amount }"
                   :data-row-index="slot.physIndex"
                   data-hover-mode="amount"
                 >
@@ -1362,14 +1519,22 @@ defineExpose({ scrollToBottom });
                     }}</span>
                   </span>
                 </div>
-                <div class="keigenn-row-cell col-reduction is-align-right" role="cell">
+                <div
+                  class="keigenn-row-cell col-reduction is-align-right"
+                  role="cell"
+                  :style="{ order: columnOrderMap.reduction }"
+                >
                   <span
                     class="col-reduction-number"
                     :style="{ color: slot.preCalculated.reductionColor }"
                     >{{ (slot.row.reduction * 100).toFixed(0) }}</span
                   >
                 </div>
-                <div class="keigenn-row-cell col-keigenns is-align-left" role="cell">
+                <div
+                  class="keigenn-row-cell col-keigenns is-align-left"
+                  role="cell"
+                  :style="{ order: columnOrderMap.keigenns }"
+                >
                   <div class="status-container">
                     <span
                       v-for="(k, idx) in slot.preCalculated.keigenns"
@@ -1394,13 +1559,18 @@ defineExpose({ scrollToBottom });
                     <span v-if="slot.flagText" class="flags">{{ slot.flagText }}</span>
                   </div>
                 </div>
-                <div class="keigenn-row-cell col-skills is-align-center" role="cell">
+                <div
+                  class="keigenn-row-cell col-skills is-align-center"
+                  role="cell"
+                  :style="{ order: columnOrderMap.skills }"
+                >
                   <div class="col-skills-inner">
                     <div
                       v-if="!isPvpTable"
                       class="view-icon"
                       :data-row-index="slot.physIndex"
                       data-hover-mode="skills"
+                      data-action="pin-skills"
                     >
                       <svg viewBox="0 0 1024 1024" width="12" height="12" aria-hidden="true">
                         <path
@@ -1470,7 +1640,7 @@ defineExpose({ scrollToBottom });
           v-show="popoverVisible && hoveredRow"
           ref="singletonPopover"
           class="keigenn-singleton-popover"
-          :class="{ 'is-interactive': tooltipMode === 'death-recap' }"
+          :class="{ 'is-interactive': tooltipMode === 'death-recap' || tooltipMode === 'skills' }"
           :style="popoverStyle"
         >
           <div
@@ -1489,6 +1659,11 @@ defineExpose({ scrollToBottom });
                 :layout="userOptions.skillLayout"
                 :anonymous="userOptions.anonymous"
                 :single-in-both="userOptions.singleInBoth"
+                :pinned="isPopoverPinned"
+                pinnable
+                @toggle-pin="togglePopoverPin"
+                @hover-skill="setSkillHover"
+                @leave-skill="clearRecapStatusHover"
               />
             </template>
 
@@ -1536,7 +1711,8 @@ defineExpose({ scrollToBottom });
                 :summary="recapSummary"
                 :rows="recapRows"
                 :pinned="isPopoverPinned"
-                @close="closePopover"
+                pinnable
+                @toggle-pin="togglePopoverPin"
                 @hover-status="setRecapStatusHover"
                 @leave-status="clearRecapStatusHover"
                 @img-error="handleImgError"
@@ -1546,13 +1722,18 @@ defineExpose({ scrollToBottom });
         </div>
 
         <div
-          v-if="popoverVisible && tooltipMode === 'death-recap' && hoveredRecapStatus"
+          v-if="
+            popoverVisible &&
+            ((tooltipMode === 'death-recap' && hoveredRecapStatus) ||
+              (tooltipMode === 'skills' && hoveredSkillSubInfo))
+          "
           ref="recapStatusPopover"
           class="keigenn-singleton-popover keigenn-recap-status-popover"
           :style="recapStatusPopoverStyle"
         >
           <div class="keigenn-popover-scale" :style="popoverScaleStyle">
             <div
+              v-if="tooltipMode === 'death-recap' && hoveredRecapStatus"
               class="status-popover-content"
               :class="{ 'has-effect': hoveredRecapStatus.effect }"
             >
@@ -1585,6 +1766,46 @@ defineExpose({ scrollToBottom });
                   :class="{ 'is-increased': hoveredRecapStatus.effect.increased }"
                 >
                   {{ hoveredRecapStatus.effect.value }}
+                </strong>
+              </div>
+            </div>
+            <div v-else-if="hoveredSkillSubInfo" class="status-popover-content has-effect">
+              <div class="status-popover-identity">
+                <img
+                  v-if="hoveredSkillSubInfo.icon"
+                  :src="hoveredSkillSubInfo.icon"
+                  class="status-popover-icon is-square"
+                  alt=""
+                  @error="handleImgError"
+                />
+                <div class="status-popover-meta">
+                  <div class="status-popover-heading">
+                    <span class="status-popover-name">{{ hoveredSkillSubInfo.name }}</span>
+                    <span v-if="hoveredSkillSubInfo.duration" class="status-popover-sub">
+                      ({{ hoveredSkillSubInfo.duration }}s)
+                    </span>
+                  </div>
+                  <span v-if="hoveredSkillSubInfo.sub" class="status-popover-sub">
+                    {{ hoveredSkillSubInfo.sub }}
+                  </span>
+                </div>
+              </div>
+              <div class="status-popover-effect">
+                <template v-if="hoveredSkillSubInfo.statusValue">
+                  <span class="status-popover-sub">{{ hoveredSkillSubInfo.statusLabel }}</span>
+                  <strong
+                    class="status-popover-value"
+                    :class="{ 'is-increased': hoveredSkillSubInfo.isCooldown }"
+                  >
+                    {{ hoveredSkillSubInfo.statusValue }}
+                  </strong>
+                </template>
+                <strong
+                  v-else
+                  class="status-popover-value"
+                  :class="{ 'is-increased': hoveredSkillSubInfo.isCooldown }"
+                >
+                  {{ hoveredSkillSubInfo.statusLabel }}
                 </strong>
               </div>
             </div>
@@ -2042,6 +2263,13 @@ defineExpose({ scrollToBottom });
     text-overflow: ellipsis;
   }
 
+  .death-custom-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .death-terrain {
     color: #ffe58f;
     font-weight: 600;
@@ -2342,6 +2570,12 @@ defineExpose({ scrollToBottom });
       height: 21px;
       object-fit: cover;
       flex-shrink: 0;
+
+      &.is-square {
+        width: 20px;
+        height: 20px;
+        border-radius: 2px;
+      }
     }
 
     .status-popover-meta {

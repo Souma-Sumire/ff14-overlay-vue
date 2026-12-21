@@ -1,5 +1,7 @@
 import type { Lang } from "@/types/lang";
+import type { KeigennColumnKey } from "@/utils/keigennRecord2";
 import { normalizeLocale } from "@/utils/getInitialLocale";
+import { KEIGENN_COLUMN_KEYS } from "@/utils/keigennRecord2";
 import { defineStore } from "pinia";
 
 const DEBUG_SHOW_HEALS = false; // 调试用：主表显示治疗记录
@@ -30,6 +32,8 @@ export interface KeigennUserOptions {
   deathRecapPopoverScale: number;
   jobOrder: number[];
   jobSkillOrder: Record<number, number[]>;
+  columnOrder: KeigennColumnKey[];
+  deathTemplate: string;
   actionCN: boolean;
   statusCN: boolean;
   order: "unshift" | "push";
@@ -62,6 +66,8 @@ export const DEFAULT_USER_OPTIONS: KeigennUserOptions = {
   deathRecapPopoverScale: 1, // 死亡回放弹窗独立缩放倍率
   jobOrder: [], // 自定义职业排序（空数组表示使用默认顺序）
   jobSkillOrder: {}, // 自定义各职业冷却技能排序
+  columnOrder: [], // 自定义表头列顺序（空数组表示使用默认顺序）
+  deathTemplate: "", // 自定义死亡信息行文本模板（空字符串表示使用默认格式）
   actionCN: true, // action显示中文化
   statusCN: true, // status显示中文化
   order: "unshift", // 数据排列顺序
@@ -74,6 +80,7 @@ function createDefaultUserOptions(): KeigennUserOptions {
     ...DEFAULT_USER_OPTIONS,
     jobOrder: [],
     jobSkillOrder: {},
+    columnOrder: [],
   };
 }
 
@@ -86,6 +93,8 @@ export function resetUserOptionsByKeys(
       target.jobOrder = [];
     } else if (key === "jobSkillOrder") {
       target.jobSkillOrder = {};
+    } else if (key === "columnOrder") {
+      target.columnOrder = [];
     } else {
       (target as unknown as Record<string, unknown>)[key] = DEFAULT_USER_OPTIONS[key];
     }
@@ -151,6 +160,18 @@ function parseJobSkillOrder(v: unknown): Record<number, number[]> {
     if (ids.length > 0) result[jobEnum] = ids;
   }
   return result;
+}
+
+function parseColumnOrder(v: unknown): KeigennColumnKey[] {
+  const raw = parseJsonIfString(v);
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(
+      raw.filter((k): k is KeigennColumnKey =>
+        (KEIGENN_COLUMN_KEYS as readonly string[]).includes(k),
+      ),
+    ),
+  ];
 }
 
 function parseParams<T>(v: unknown, def: T): T {
@@ -264,6 +285,8 @@ function normalizeUserOptions(options: KeigennUserOptions): KeigennUserOptions {
   }
   options.jobOrder = parseNumberArray(options.jobOrder);
   options.jobSkillOrder = parseJobSkillOrder(options.jobSkillOrder);
+  options.columnOrder = parseColumnOrder(options.columnOrder);
+  options.deathTemplate = typeof options.deathTemplate === "string" ? options.deathTemplate : "";
   options.lang = normalizeLocale(options.lang) ?? DEFAULT_USER_OPTIONS.lang;
   return options;
 }
@@ -277,7 +300,10 @@ function loadStoredUserOptions(): KeigennUserOptions {
     if (!parsed || typeof parsed !== "object") return result;
     for (const key of USER_OPTION_KEYS) {
       if (parsed[key] !== undefined) {
-        (result[key] as unknown) = parseParams(parsed[key], DEFAULT_USER_OPTIONS[key]);
+        (result[key] as unknown) =
+          key === "columnOrder"
+            ? parseColumnOrder(parsed[key])
+            : parseParams(parsed[key], DEFAULT_USER_OPTIONS[key]);
       }
     }
   } catch {
@@ -313,7 +339,8 @@ function applyUrlOptionsTo(target: KeigennUserOptions): boolean {
   for (const key of USER_OPTION_KEYS) {
     if (!params.has(key)) continue;
     const raw = params.get(key);
-    (target[key] as unknown) = parseParams(raw, DEFAULT_USER_OPTIONS[key]);
+    (target[key] as unknown) =
+      key === "columnOrder" ? parseColumnOrder(raw) : parseParams(raw, DEFAULT_USER_OPTIONS[key]);
     params.delete(key);
     updated = true;
   }

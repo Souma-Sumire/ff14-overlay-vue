@@ -570,3 +570,42 @@ export function sortKeySkills(
     return a.id - b.id;
   });
 }
+
+export const KEIGENN_COLUMN_KEYS = [
+  "time",
+  "action",
+  "target",
+  "amount",
+  "reduction",
+  "keigenns",
+  "skills",
+] as const;
+export type KeigennColumnKey = (typeof KEIGENN_COLUMN_KEYS)[number];
+
+export function getEffectiveColumnOrder(custom?: readonly string[]): KeigennColumnKey[] {
+  const valid = (custom ?? []).filter((k): k is KeigennColumnKey =>
+    (KEIGENN_COLUMN_KEYS as readonly string[]).includes(k),
+  );
+  return [...new Set([...valid, ...KEIGENN_COLUMN_KEYS])];
+}
+
+export const DEATH_TEMPLATE_PARAMS = ["target", "source", "action"] as const;
+export type DeathTemplateParam = (typeof DEATH_TEMPLATE_PARAMS)[number];
+export type DeathTemplatePart =
+  | { kind: "text"; value: string }
+  | { kind: "param"; key: DeathTemplateParam };
+
+export function parseDeathTemplate(template: string): DeathTemplatePart[] {
+  if (!template) return [];
+  const parts: DeathTemplatePart[] = [];
+  const re = /\{\{(\w+)\}\}/g;
+  let last = 0;
+  for (let m = re.exec(template); m; m = re.exec(template)) {
+    if (!(DEATH_TEMPLATE_PARAMS as readonly string[]).includes(m[1]!)) continue;
+    if (m.index > last) parts.push({ kind: "text", value: template.slice(last, m.index) });
+    parts.push({ kind: "param", key: m[1] as DeathTemplateParam });
+    last = m.index + m[0].length;
+  }
+  if (last < template.length) parts.push({ kind: "text", value: template.slice(last) });
+  return parts;
+}

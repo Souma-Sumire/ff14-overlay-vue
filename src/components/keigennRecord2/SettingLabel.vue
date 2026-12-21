@@ -22,6 +22,7 @@ const isModified = computed(() =>
   props.resetKeys.some((key) => {
     if (key === "jobOrder") return userOptions.jobOrder.length > 0;
     if (key === "jobSkillOrder") return Object.keys(userOptions.jobSkillOrder).length > 0;
+    if (key === "columnOrder") return userOptions.columnOrder.length > 0;
     return userOptions[key] !== DEFAULT_USER_OPTIONS[key];
   }),
 );

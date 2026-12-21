@@ -345,8 +345,8 @@
     "deathRecap": "回放",
     "deathTerrain": "地形杀",
     "deathByTerrain": "因 {source} 倒下",
-    "deathBySource": "被 {source} 做掉",
-    "deathBySourceAction": "被 {source}「{action}」做掉",
+    "deathBySource": "被 {source} 做掉了",
+    "deathBySourceAction": "被 {source}「{action}」做掉了",
     "overkillDiff": "差 {amount}",
     "recapMaxHp": "最大HP {hp}",
     "recapNoRecords": "死前 20s 内无承伤或治疗记录",
@@ -442,7 +442,10 @@
       "cancel": "取消",
       "copyActUrl": "复制使用此设置的 ACT 地址",
       "copyActSuccess": "已复制 ACT 地址",
-      "clearedRecords": "已清空记录"
+      "clearedRecords": "已清空记录",
+      "columnOrder": "表头列顺序",
+      "colSkills": "冷却",
+      "deathTemplate": "死亡信息模板"
     }
   },
   "keySkillTimer": {

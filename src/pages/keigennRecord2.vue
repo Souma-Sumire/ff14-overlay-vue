@@ -75,10 +75,17 @@ watch(
   },
 );
 
+// 防抖落盘并同步根节点缩放变量，避免拖动滑块时高频写 localStorage 与整页样式失效
+let saveOptionsTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
   () => store.userOptions,
   () => {
-    store.saveUserOptions();
+    if (saveOptionsTimer !== null) clearTimeout(saveOptionsTimer);
+    saveOptionsTimer = setTimeout(() => {
+      saveOptionsTimer = null;
+      document.documentElement.style.setProperty(SCALE_CSS_VAR, safeScale.value.toString());
+      store.saveUserOptions();
+    }, 150);
   },
   { deep: true },
 );
@@ -264,11 +271,15 @@ const safeScale = computed(() => {
   return scaleValue;
 });
 
-watchEffect(() => {
-  document.documentElement.style.setProperty(SCALE_CSS_VAR, safeScale.value.toString());
-});
+// 仅初始化时写入一次；拖动期间随防抖更新，避免每帧触发 <html> 全局样式失效
+document.documentElement.style.setProperty(SCALE_CSS_VAR, safeScale.value.toString());
 
 onUnmounted(() => {
+  if (saveOptionsTimer !== null) {
+    clearTimeout(saveOptionsTimer);
+    saveOptionsTimer = null;
+    store.saveUserOptions();
+  }
   document.documentElement.style.removeProperty(SCALE_CSS_VAR);
   combatSelectPopperObserver?.disconnect();
   clearScheduledStopCombatPersistence();
@@ -1488,7 +1499,6 @@ function handleWrapperContextmenu(e: MouseEvent) {
   <div
     class="wrapper"
     :class="{ 'is-browser': store.isBrowser }"
-    :style="{ '--scale': userOptions.scale, '--opacity': userOptions.opacity }"
     @contextmenu="handleWrapperContextmenu"
     @dragenter="handlePageDragEnter"
     @dragover="handlePageDragOver"
@@ -1735,7 +1745,10 @@ function handleWrapperContextmenu(e: MouseEvent) {
           </div>
         </div>
 
-        <div class="table-stage">
+        <div
+          class="table-stage"
+          :style="{ '--scale': userOptions.scale, '--opacity': userOptions.opacity }"
+        >
           <div class="wrapper-scale" :class="{ 'is-scaled': safeScale !== 1 }">
             <header v-if="!store.isBrowser">
               <div class="header-select">
@@ -1798,8 +1811,8 @@ function handleWrapperContextmenu(e: MouseEvent) {
                 :view="view"
                 :action-key="actionKey"
               >
-                <template v-if="store.isBrowser" #empty>
-                  <div v-show="!isStageLoading" class="browser-empty-guide">
+                <template #empty>
+                  <div v-if="store.isBrowser" v-show="!isStageLoading" class="browser-empty-guide">
                     <p class="empty-tip">{{ browserEmptyMessage }}</p>
                     <button
                       v-if="hasAnyEncounterData && emptyAction"

@@ -442,7 +442,10 @@
       "cancel": "キャンセル",
       "copyActUrl": "この設定でACT用URLをコピー",
       "copyActSuccess": "ACT用URLをコピーしました",
-      "clearedRecords": "履歴を消去しました"
+      "clearedRecords": "履歴を消去しました",
+      "columnOrder": "列の表示順",
+      "colSkills": "CD",
+      "deathTemplate": "死亡行テンプレート"
     }
   },
   "keySkillTimer": {

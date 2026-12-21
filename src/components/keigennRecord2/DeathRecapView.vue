@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import type { DeathRecapRow, DeathRecapSummary, Status } from "@/types/keigennRecord2";
 import { useLang } from "@/composables/useLang";
+import PopoverPinButton from "./PopoverPinButton.vue";
 
 defineProps<{
   summary: DeathRecapSummary;
   rows: DeathRecapRow[];
   pinned?: boolean;
+  pinnable?: boolean;
 }>();
 
 const emit = defineEmits<{
-  close: [];
+  togglePin: [];
   hoverStatus: [
     keigenn: DeathRecapRow["keigenns"][number],
     raw: Status | undefined,
@@ -26,11 +28,15 @@ const { t } = useLang();
 <template>
   <div class="death-recap-popover" @mouseleave="emit('leaveStatus')">
     <div class="recap-summary-bar">
-      <span v-if="summary.time" class="recap-time">{{ summary.time }}</span>
+      <PopoverPinButton
+        v-if="pinnable"
+        class="recap-pin-btn"
+        :pinned="pinned"
+        @toggle="emit('togglePin')"
+      />
       <span class="recap-target">{{ summary.target }}</span>
       <span v-if="summary.maxHpText" class="recap-max-hp">{{ summary.maxHpText }}</span>
       <span v-if="summary.overkillText" class="recap-overkill-tag">{{ summary.overkillText }}</span>
-      <button v-if="pinned" type="button" class="recap-close-btn" @click="emit('close')">×</button>
     </div>
 
     <div v-if="rows.length > 0" class="recap-table">
@@ -122,13 +128,6 @@ const { t } = useLang();
     border-bottom: 1px solid rgba(255, 255, 255, 0.14);
     font-size: 11px;
 
-    .recap-time {
-      color: #8f98a6;
-      font-size: 10.5px;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
     .recap-target {
       font-weight: 600;
       color: #88c6ff;
@@ -151,24 +150,6 @@ const { t } = useLang();
       font-weight: 600;
       color: #ff7878;
       white-space: nowrap;
-    }
-
-    .recap-close-btn {
-      margin-left: 4px;
-      padding: 0 4px;
-      height: 16px;
-      line-height: 14px;
-      font-size: 12px;
-      color: #9ba4b2;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 2px;
-      cursor: pointer;
-
-      &:hover {
-        color: #fff;
-        background: rgba(255, 255, 255, 0.14);
-      }
     }
   }
 
@@ -350,7 +331,7 @@ const { t } = useLang();
       }
 
       .status {
-        height: 17px;
+        height: 21px;
         position: relative;
         display: flex;
         align-items: center;
@@ -362,7 +343,7 @@ const { t } = useLang();
           position: absolute;
           bottom: -3px;
           left: 50%;
-          transform: translateX(-50%) scale(0.45);
+          transform: translateX(-50%) scale(0.6);
           transform-origin: center bottom;
           font-family:
             "Microsoft YaHei UI",
@@ -395,8 +376,8 @@ const { t } = useLang();
 
       .status-icon {
         display: block;
-        width: 13px;
-        height: 17px;
+        width: 16px;
+        height: 21px;
         object-fit: cover;
       }
     }

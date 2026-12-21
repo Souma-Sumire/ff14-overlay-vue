@@ -7,6 +7,7 @@ import { useKeigennRecord2Store } from "@/store/keigennRecord2";
 import { getCachedJobIconUrl, getEffectiveJobOrder, sortKeySkills } from "@/utils/keigennRecord2";
 import Util from "@/utils/util";
 import { EMPTY_IMAGE } from "@/utils/xivapi";
+import PopoverPinButton from "./PopoverPinButton.vue";
 import SkillCooldownIcon from "./SkillCooldownIcon.vue";
 
 const props = withDefaults(
@@ -16,12 +17,22 @@ const props = withDefaults(
     layout: "matrix" | "group" | "flat";
     anonymous?: boolean;
     singleInBoth?: boolean;
+    pinned?: boolean;
+    pinnable?: boolean;
   }>(),
   {
     anonymous: false,
     singleInBoth: false,
+    pinned: false,
+    pinnable: false,
   },
 );
+
+const emit = defineEmits<{
+  togglePin: [];
+  hoverSkill: [skill: KeySkillSnapshot, event: MouseEvent];
+  leaveSkill: [];
+}>();
 
 const SINGLE_SKILL_IDS = new Set(
   keigennSkills.filter((s) => s.scope === "single").map((s) => s.id),
@@ -173,7 +184,7 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
 </script>
 
 <template>
-  <div class="skill-popover-content" :style="layoutLimitVars">
+  <div class="skill-popover-content" :style="layoutLimitVars" @mouseleave="emit('leaveSkill')">
     <template v-if="effectiveSkills.length === 0">
       <div class="no-data">
         {{ t("keigennRecord.noData") }}
@@ -189,6 +200,8 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
           :job-label="
             duplicateSkillIds.has(skill.id) ? getSimpleJobName(skill.ownerJob) : undefined
           "
+          @mouseenter="emit('hoverSkill', skill, $event)"
+          @mouseleave="emit('leaveSkill')"
         />
       </div>
     </template>
@@ -205,6 +218,8 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
               :job-label="
                 duplicateSkillIds.has(skill.id) ? getSimpleJobName(skill.ownerJob) : undefined
               "
+              @mouseenter="emit('hoverSkill', skill, $event)"
+              @mouseleave="emit('leaveSkill')"
             />
           </div>
         </div>
@@ -215,7 +230,14 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
       <table class="skill-matrix">
         <thead>
           <tr>
-            <th class="skill-col-job" />
+            <th class="skill-col-job">
+              <PopoverPinButton
+                v-if="pinnable"
+                class="skill-pin-btn"
+                :pinned="pinned"
+                @toggle="emit('togglePin')"
+              />
+            </th>
             <th
               v-for="meta in SKILL_SCOPE_META"
               :key="meta.scope"
@@ -258,6 +280,8 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
                   v-for="skill in player.skillsByScope[meta.scope]"
                   :key="`${skill.id}-${skill.ownerId}`"
                   :skill="skill"
+                  @mouseenter="emit('hoverSkill', skill, $event)"
+                  @mouseleave="emit('leaveSkill')"
                 />
               </div>
             </td>
@@ -341,6 +365,12 @@ const skillPlayerRows = computed<SkillPlayerRow[]>(() => {
   th.skill-col-job {
     width: 22px;
     padding: 0 2px 3px 0;
+    text-align: center;
+    vertical-align: middle;
+
+    .skill-pin-btn {
+      margin: 0 auto;
+    }
   }
 
   th.skill-col-scope {
