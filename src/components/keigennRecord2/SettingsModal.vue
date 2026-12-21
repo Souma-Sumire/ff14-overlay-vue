@@ -1095,8 +1095,7 @@ onUnmounted(() => {
   }
 
   &.setting-sub-row {
-    padding-left: 10px;
-    border-left: 2px solid rgba(255, 255, 255, 0.14);
+    padding-left: 12px;
   }
 
   &.setting-stack-row {
