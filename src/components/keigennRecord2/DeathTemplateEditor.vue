@@ -362,6 +362,7 @@ onBeforeUnmount(cleanupDragListener);
   gap: 0;
   height: 22px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
