@@ -1682,7 +1682,6 @@ export class KeigennLogEngine {
             terrain: isTerrain,
             timestamp,
           });
-          if (!this.isBatchImport) this.onRowUpdated?.(tailEnc);
         }
         return;
       }

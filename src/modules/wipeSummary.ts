@@ -503,20 +503,55 @@ function buildRosterKey(
     .join(",");
 }
 
+const occurrenceCache = new WeakMap<
+  ColumnarEncounterData,
+  { count: number; byKey: Map<string, number[][]> }
+>();
+
 /** 将某场战斗中同一技能（source + actionId）的所有受击行按 300ms 聚合成“第 0, 1, 2... 次释放” */
 function clusterSkillOccurrences(
   data: ColumnarEncounterData,
   source: string,
   actionId: string,
 ): number[][] {
-  const rows: number[] = [];
-  for (let r = 0; r < data.count; r++) {
-    if (!isDamageRow(data, r)) continue;
-    if (rowStr(data, data.sourceStrIdxs[r]!) !== source) continue;
-    if (rowStr(data, data.idStrIdxs[r]!) !== actionId) continue;
-    rows.push(r);
+  let cached = occurrenceCache.get(data);
+  if (!cached || cached.count !== data.count) {
+    cached = { count: data.count, byKey: new Map() };
+    occurrenceCache.set(data, cached);
   }
-  return groupSameHitRows(data, rows);
+  const cacheKey = `${source}\0${actionId}`;
+  const hit = cached.byKey.get(cacheKey);
+  if (hit) return hit;
+
+  const sourceIdx = data.strings.indexOf(source);
+  const actionIdIdx = data.strings.indexOf(actionId);
+  if (sourceIdx < 0 || actionIdIdx < 0) {
+    const empty: number[][] = [];
+    cached.byKey.set(cacheKey, empty);
+    return empty;
+  }
+
+  const windowMs = WIPE_SUMMARY_THRESHOLDS.sameHitWindowMs;
+  const groups: number[][] = [];
+  let curGroup: number[] | null = null;
+  let curHeadTs = 0;
+
+  for (let r = 0; r < data.count; r++) {
+    if (data.sourceStrIdxs[r] !== sourceIdx || data.idStrIdxs[r] !== actionIdIdx) continue;
+    if (!isDamageRow(data, r)) continue;
+    const ts = data.timestamps[r]!;
+    // 伤害行按时间递增写入，直接单遍聚类避免二次分配与查找
+    if (curGroup && Math.abs(ts - curHeadTs) <= windowMs) {
+      curGroup.push(r);
+    } else {
+      curGroup = [r];
+      curHeadTs = ts;
+      groups.push(curGroup);
+    }
+  }
+
+  cached.byKey.set(cacheKey, groups);
+  return groups;
 }
 
 /** Step 5：计算同副本、同阵容历史场次中该技能同次序释放的团减中位数 */

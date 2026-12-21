@@ -413,6 +413,7 @@ function scheduleLiveTableFlush(shouldScroll = true) {
 function syncActiveEncounterHeader(
   src: ReturnType<KeigennLogEngine["getActiveEncounter"]>,
   target: Encounter,
+  includeWipe = false,
 ) {
   target.key = src.key;
   target.zoneId = src.zoneId;
@@ -422,9 +423,11 @@ function syncActiveEncounterHeader(
   target.rowCount = src.builder.data.count;
   target.columnar = src.builder.data;
   target.skillHistory = src.skillHistory;
-  target.wipeTime = src.wipeTime;
-  target.tailDeaths = src.tailDeaths.length > 0 ? src.tailDeaths : undefined;
-  target.partyMemberIds = src.partyMemberIds;
+  if (includeWipe) {
+    target.wipeTime = src.wipeTime;
+    target.tailDeaths = src.tailDeaths.length > 0 ? src.tailDeaths : undefined;
+    target.partyMemberIds = src.partyMemberIds;
+  }
 }
 
 function findActiveEncounterEntry(enc: {
@@ -462,9 +465,6 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
     rowCount: enc.builder.data.count,
     columnar: enc.builder.data,
     skillHistory: enc.skillHistory,
-    wipeTime: enc.wipeTime,
-    tailDeaths: enc.tailDeaths.length > 0 ? enc.tailDeaths : undefined,
-    partyMemberIds: enc.partyMemberIds,
   });
   if (isPush.value) {
     data.value.push(entry);
@@ -480,10 +480,18 @@ function ensureActiveEncounterEntry(enc: ReturnType<KeigennLogEngine["getActiveE
   return { entry, created: true };
 }
 
+let activeEncounterKey: string | null = null;
+let pendingWipeSpeakKey: string | null = null;
+
 function handleWipeSummary(ev: WipeSignalEvent) {
+  if (activeEncounterKey === ev.encounter.key) {
+    // 战斗尚未结束，等 260 脱战后与摘要栏一起一次性落盘展示
+    pendingWipeSpeakKey = ev.encounter.key;
+    return;
+  }
   const target = findActiveEncounterEntry(ev.encounter);
   if (!target) return;
-  syncActiveEncounterHeader(ev.encounter, target);
+  syncActiveEncounterHeader(ev.encounter, target, true);
   activeEncounterVersion.value++;
   triggerRef(data);
   scheduleStopCombatPersistence(target);
@@ -492,6 +500,8 @@ function handleWipeSummary(ev: WipeSignalEvent) {
 
 const engine = new KeigennLogEngine(trackedSkillsMeta, {
   onEncounterCreated(enc) {
+    activeEncounterKey = enc.key;
+    pendingWipeSpeakKey = null;
     const { entry } = ensureActiveEncounterEntry(enc);
     syncActiveEncounterHeader(enc, entry);
     const idx = data.value.indexOf(entry);
@@ -500,6 +510,7 @@ const engine = new KeigennLogEngine(trackedSkillsMeta, {
     triggerRef(data);
   },
   onRowAppended(enc) {
+    activeEncounterKey = enc.key;
     const { entry: target, created } = ensureActiveEncounterEntry(enc);
     const metadataChanged =
       created || target.key !== enc.key || target.zoneId !== enc.zoneId || !target.columnar;
@@ -507,14 +518,13 @@ const engine = new KeigennLogEngine(trackedSkillsMeta, {
     if (metadataChanged) triggerRef(data);
     scheduleLiveTableFlush();
   },
-  onRowUpdated(enc) {
-    const target = findActiveEncounterEntry(enc);
-    if (target && enc.tailDeaths.length > 0 && target.tailDeaths !== enc.tailDeaths) {
-      target.tailDeaths = enc.tailDeaths;
-    }
+  onRowUpdated() {
     scheduleLiveTableFlush(false);
   },
   onEncounterFinished(enc) {
+    const shouldSpeakWipe = pendingWipeSpeakKey === enc.key;
+    if (activeEncounterKey === enc.key) activeEncounterKey = null;
+    if (shouldSpeakWipe) pendingWipeSpeakKey = null;
     if (enc.builder.data.count === 0) {
       const emptyTarget = findActiveEncounterEntry(enc);
       if (emptyTarget && emptyTarget.key !== "init") {
@@ -542,7 +552,7 @@ const engine = new KeigennLogEngine(trackedSkillsMeta, {
     }
 
     const target = ensureActiveEncounterEntry(enc).entry;
-    syncActiveEncounterHeader(enc, target);
+    syncActiveEncounterHeader(enc, target, true);
     if (liveFlushRafId !== null) {
       cancelAnimationFrame(liveFlushRafId);
       liveFlushRafId = null;
@@ -551,6 +561,7 @@ const engine = new KeigennLogEngine(trackedSkillsMeta, {
     activeEncounterVersion.value++;
     triggerRef(data);
     scheduleStopCombatPersistence(target);
+    if (shouldSpeakWipe) wipeSummaryBarRef.value?.speakEncounter(target);
   },
   onWipe(ev) {
     handleWipeSummary(ev);
@@ -963,6 +974,8 @@ const browserSelectModel = computed<number | undefined>({
 const canImportLog = computed(() => store.isBrowser || dev.value);
 
 async function clearAllEncounters() {
+  activeEncounterKey = null;
+  pendingWipeSpeakKey = null;
   wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   clearScheduledStopCombatPersistence();
@@ -1043,6 +1056,8 @@ function runImportInWorker(fileList: File[]): Promise<{
 async function processLogFiles(files: FileList | null) {
   if (!files || files.length === 0) return;
 
+  activeEncounterKey = null;
+  pendingWipeSpeakKey = null;
   wipeSummaryBarRef.value?.resetDismissed();
   clearScheduledStopCombatPersistence();
   beginLoading();
@@ -1077,6 +1092,8 @@ async function processLogFiles(files: FileList | null) {
 }
 
 function resetBrowserViewToEmpty() {
+  activeEncounterKey = null;
+  pendingWipeSpeakKey = null;
   wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   engine.resetAll();
@@ -1093,6 +1110,8 @@ function applyParsedLogResult(
   signature: string,
   preferredEncounterKey?: string,
 ) {
+  activeEncounterKey = null;
+  pendingWipeSpeakKey = null;
   wipeSummaryBarRef.value?.resetDismissed();
   clearTemporaryFilters();
   const ordered = isPush.value ? result.encounters.slice().reverse() : result.encounters;
