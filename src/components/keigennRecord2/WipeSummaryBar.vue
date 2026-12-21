@@ -190,9 +190,14 @@ const visible = computed(() => userOptions.wipeSummary && Boolean(summaryText.va
 
 function speakEncounter(encounter: Encounter) {
   if (!userOptions.wipeSummary || !userOptions.wipeSummaryTts) return;
-  const result = computeEncounterSummary(encounter);
-  if (!result) return;
-  const text = formatSummaryText(result);
+  const isSelected = props.encounters[props.selectedIndex]?.key === encounter.key;
+  const text =
+    isSelected && !dismissedWipeKeys.value.has(encounter.key)
+      ? summaryText.value
+      : (() => {
+          const result = computeEncounterSummary(encounter);
+          return result ? formatSummaryText(result) : "";
+        })();
   if (text) void tts(text).catch(() => {});
 }
 

@@ -121,8 +121,6 @@ export interface WipeSignalEvent {
   command: number;
   timestamp: number;
   encounter: ActiveEncounterState;
-  /** 260 脱战后 3 秒内迟到的 25 行死亡（不污染主表格，仅用于团灭摘要） */
-  tailDeaths: TailDeathRecord[];
 }
 
 /** 21/22 伤害行等待 37 结算血量回填 */
@@ -1057,6 +1055,8 @@ export class KeigennLogEngine {
             this.activeCombat?.skillHistory.cooldownEvents.push(["", 0, 0, 2]);
             if (cmd === 0x40000003) {
               this.clearPendingSeqRows();
+              this.lastCombatEndTs = 0;
+              this.lastEndedEncounter = undefined;
             } else if (
               enc &&
               enc.key !== "init" &&
@@ -1071,7 +1071,6 @@ export class KeigennLogEngine {
                   command: cmd,
                   timestamp,
                   encounter: enc,
-                  tailDeaths: enc.tailDeaths,
                 });
               }
             }
@@ -1683,6 +1682,7 @@ export class KeigennLogEngine {
             terrain: isTerrain,
             timestamp,
           });
+          if (!this.isBatchImport) this.onRowUpdated?.(tailEnc);
         }
         return;
       }
