@@ -165,6 +165,7 @@ const folderName = ref("");
 const localLogFiles = shallowRef<LocalLogFileEntry[]>([]);
 const activeLogKey = ref("");
 const loadedLogSignature = ref("");
+const isRestoringDirectory = ref(store.isBrowser);
 const isScanningFolder = ref(false);
 const isLoadingLogFile = ref(false);
 const fileListOpen = ref(true);
@@ -804,6 +805,8 @@ async function restoreSavedDirectory() {
     pendingSavedDirHandle.value = handle;
   } catch (e) {
     console.warn("Failed to restore saved log directory:", e);
+  } finally {
+    isRestoringDirectory.value = false;
   }
 }
 
@@ -1379,11 +1382,14 @@ async function loadStandaloneFilesInBrowser(fileList: File[]) {
   }
 }
 
+const isStageLoading = computed(
+  () =>
+    store.isBrowser &&
+    (isLoadingLogFile.value || (isScanningFolder.value && !hasAnyEncounterData.value)),
+);
+
 const browserEmptyMessage = computed(() => {
   if (hasLocalFolder.value) {
-    if (isScanningFolder.value && localLogFiles.value.length === 0) {
-      return t("keigennRecord.folder.scanning");
-    }
     if (localLogFiles.value.length === 0) {
       return t("keigennRecord.folder.emptyFolder");
     }
@@ -1506,7 +1512,17 @@ function handleWrapperContextmenu(e: MouseEvent) {
       @change="handleFolderInputChange"
     />
 
-    <div v-if="store.isBrowser && !hasLocalFolder && !hasAnyEncounterData" class="browser-landing">
+    <div
+      v-if="store.isBrowser && isRestoringDirectory && !hasAnyEncounterData"
+      class="stage-loading-mask"
+    >
+      <span>{{ $t("keigennRecord.folder.loadingFile") }}</span>
+    </div>
+
+    <div
+      v-else-if="store.isBrowser && !hasLocalFolder && !hasAnyEncounterData"
+      class="browser-landing"
+    >
       <div class="landing-inner">
         <h1 class="landing-title">{{ $t("keigennRecord.landing.title") }}</h1>
         <p class="landing-desc">{{ $t("keigennRecord.landing.desc") }}</p>
@@ -1534,7 +1550,6 @@ function handleWrapperContextmenu(e: MouseEvent) {
             {{ $t("keigennRecord.toolbar.test") }}
           </button>
         </div>
-        <p class="landing-note">{{ $t("keigennRecord.actTip") }}</p>
       </div>
     </div>
 
@@ -1723,7 +1738,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
         </div>
 
         <div class="table-stage">
-          <div v-if="store.isBrowser && isLoadingLogFile" class="stage-loading-mask">
+          <div v-if="isStageLoading" class="stage-loading-mask">
             <span>{{ $t("keigennRecord.folder.loadingFile") }}</span>
           </div>
           <div class="wrapper-scale" :class="{ 'is-scaled': safeScale !== 1 }">
@@ -1789,7 +1804,7 @@ function handleWrapperContextmenu(e: MouseEvent) {
                 :action-key="actionKey"
               >
                 <template v-if="store.isBrowser" #empty>
-                  <div class="browser-empty-guide">
+                  <div v-show="!isStageLoading" class="browser-empty-guide">
                     <p class="empty-tip">{{ browserEmptyMessage }}</p>
                     <button
                       v-if="hasAnyEncounterData && emptyAction"
@@ -2443,6 +2458,7 @@ main {
     letter-spacing: -0.01em;
     color: #eef2f7;
     line-height: 1.25;
+    user-select: text;
   }
 
   .landing-desc {
@@ -2450,6 +2466,7 @@ main {
     font-size: 13px;
     color: #aab3c2;
     line-height: 1.5;
+    user-select: text;
   }
 
   .landing-actions {
@@ -2493,13 +2510,6 @@ main {
         border-color: #6298ee;
       }
     }
-  }
-
-  .landing-note {
-    margin: 14px 0 0;
-    font-size: 12px;
-    color: #747d8c;
-    line-height: 1.5;
   }
 }
 

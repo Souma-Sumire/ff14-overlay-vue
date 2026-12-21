@@ -341,7 +341,6 @@
     "coolingDown": "On Cooldown",
     "ready": "Ready",
     "noData": "No Data",
-    "actTip": "This page can be used as an ACT overlay (real-time monitoring) or in a browser by selecting a local log folder to switch between logs.",
     "minimizeLabel": "Mit",
     "onlyThisPlayer": "Only",
     "restoreAll": "All",
@@ -375,7 +374,7 @@
     },
     "landing": {
       "title": "Mitigation Record",
-      "desc": "Select a local ACT log folder to browse and switch logs (tiny logs without combat are filtered automatically), or drop a folder or files here",
+      "desc": "Select or drop a local ACT log folder or files to browse logs. This page can also be used as an ACT overlay.",
       "selectFile": "Select Log File",
       "selectFolder": "Select Log Folder",
       "reopenFolder": "Resume {name}",

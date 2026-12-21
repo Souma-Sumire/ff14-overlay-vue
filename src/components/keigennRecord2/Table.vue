@@ -1333,7 +1333,9 @@ defineExpose({ scrollToBottom });
 
           <div v-else class="keigenn-table-empty">
             <slot name="empty">
-              <el-empty :description="store.isBrowser ? $t('keigennRecord.actTip') : undefined" />
+              <el-empty
+                :description="store.isBrowser ? $t('keigennRecord.landing.desc') : undefined"
+              />
             </slot>
           </div>
         </div>

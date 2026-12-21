@@ -341,7 +341,6 @@
     "coolingDown": "冷却中",
     "ready": "可用",
     "noData": "无数据",
-    "actTip": "本页面可作为 ACT 悬浮窗使用（实时监控），也可在浏览器中选择本地日志文件夹并直接切换查看。",
     "minimizeLabel": "减伤",
     "onlyThisPlayer": "只看TA",
     "restoreAll": "恢复全部",
@@ -375,7 +374,7 @@
     },
     "landing": {
       "title": "减伤记录",
-      "desc": "选择 ACT 本地日志文件夹即可在列表中切换查看（自动过滤无实际战斗的小日志），也支持直接拖入日志文件夹或文件",
+      "desc": "选择或拖入 ACT 本地日志文件夹或文件即可查看，本页面也可作为 ACT 悬浮窗使用。",
       "selectFile": "选择日志文件",
       "selectFolder": "选择日志文件夹",
       "reopenFolder": "继续浏览 {name}",

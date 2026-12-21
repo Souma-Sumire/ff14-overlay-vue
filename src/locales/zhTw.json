@@ -341,7 +341,6 @@
     "coolingDown": "冷卻中",
     "ready": "可用",
     "noData": "無資料",
-    "actTip": "本頁面可作為 ACT 懸浮窗使用（即時監控），也可在瀏覽器中選擇本機日誌資料夾並直接切換檢視。",
     "minimizeLabel": "減傷",
     "onlyThisPlayer": "只看TA",
     "restoreAll": "恢復全部",
@@ -375,7 +374,7 @@
     },
     "landing": {
       "title": "減傷記錄",
-      "desc": "選擇 ACT 本機日誌資料夾即可在列表中切換檢視（自動過濾無實際戰鬥的小日誌），也支援直接拖入日誌資料夾或檔案",
+      "desc": "選擇或拖入 ACT 本機日誌資料夾或檔案即可檢視，本頁面也可作為 ACT 懸浮窗使用。",
       "selectFile": "選擇日誌檔案",
       "selectFolder": "選擇日誌資料夾",
       "reopenFolder": "繼續瀏覽 {name}",
