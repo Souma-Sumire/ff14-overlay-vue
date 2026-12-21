@@ -2,10 +2,54 @@ import type { CooldownReduceCallback, ResourceTracker } from "@/types/JobResourc
 import type { SkillResourceSnapshot } from "@/types/keigennRecord2";
 import { DarkKnightTracker } from "./jobs/darkKnight";
 import { PaladinTracker } from "./jobs/paladin";
-import { PictomancerTracker } from "./jobs/pictomancer";
+import { PCT_TRACKED_STATUS_IDS, PictomancerTracker } from "./jobs/pictomancer";
 import { SageTracker } from "./jobs/sage";
-import { ScholarTracker } from "./jobs/scholar";
+import {
+  getScholarRecitationExtraText,
+  isScholarRecitationFree,
+  SCH_TRACKED_STATUS_IDS,
+  ScholarTracker,
+} from "./jobs/scholar";
 import { WhiteMageTracker } from "./jobs/whiteMage";
+
+const SCH_JOB_ENUM = 28;
+
+export const JOB_RESOURCE_TRACKER_EFFECT_IDS: readonly number[] = [
+  ...SCH_TRACKED_STATUS_IDS,
+  ...PCT_TRACKED_STATUS_IDS,
+];
+
+export function isSnapshotResourceReady(
+  jobEnum: number,
+  ownerId: string,
+  skillId: number,
+  cost: number,
+  snapshot?: SkillResourceSnapshot,
+): boolean {
+  if (
+    jobEnum === SCH_JOB_ENUM &&
+    isScholarRecitationFree(skillId) &&
+    snapshot?.schRecitation?.[ownerId]
+  ) {
+    return true;
+  }
+  return (snapshot?.resources?.[jobEnum]?.[ownerId] ?? 0) >= cost;
+}
+
+export function getSnapshotResourceExtraText(
+  jobEnum: number,
+  ownerId: string,
+  skillId: number,
+  timestamp: number,
+  snapshot?: SkillResourceSnapshot,
+): string {
+  if (jobEnum !== SCH_JOB_ENUM) return "";
+  return getScholarRecitationExtraText(
+    skillId,
+    timestamp,
+    snapshot?.schLastRecitationUsed?.[ownerId],
+  );
+}
 
 interface JobResourceTrackerDefinition {
   job: number;
@@ -78,12 +122,16 @@ export class JobResourceManager {
     }
   }
 
-  /** 根据当前队伍职业动态开启 Tracker */
+  /** 根据当前队伍职业动态开启 Tracker，并同步清理离队/切职业成员 */
   public updateParty(partyInfo: Map<number, string[]>) {
-    // 仅添加新出现的职业 Tracker，不移除已存在的（防止战斗中因小队变动导致数据丢失）
     let addedTracker = false;
     this.trackedPlayerIds.clear();
     this.drkPlayerIds.clear();
+    for (const [job, tracker] of this.activeTrackers.entries()) {
+      if (!partyInfo.has(job)) {
+        tracker.updateTrackedPlayers([]);
+      }
+    }
     for (const [job, ids] of partyInfo.entries()) {
       const TrackerClass = this.allTrackers.get(job);
       if (TrackerClass) {
@@ -197,6 +245,70 @@ export class JobResourceManager {
       ...(schRecitation ? { schRecitation } : {}),
       ...(schLastRecitationUsed ? { schLastRecitationUsed } : {}),
     };
+  }
+
+  /** 推进时间相关状态（如白魔百合跳时、绘灵涂层破碎观察期） */
+  public tick(timestamp: number, onCooldownReduce?: CooldownReduceCallback) {
+    if (this.activeTrackerList.length === 0 || !Number.isFinite(timestamp) || timestamp <= 0)
+      return;
+    if (this.pictoTracker?.hasPendingTransitions()) {
+      this.pictoTracker.onTick?.(timestamp, undefined, onCooldownReduce);
+    }
+    for (let i = 0; i < this.combatTrackers.length; i++) {
+      this.combatTrackers[i]!.onTick?.(timestamp);
+    }
+  }
+
+  public handleAbility(sourceId: string, abilityId: number, timestamp: number, currentMp?: number) {
+    for (let i = 0; i < this.abilityTrackers.length; i++) {
+      this.abilityTrackers[i]!.onAbility?.(sourceId, abilityId, timestamp, currentMp);
+    }
+  }
+
+  public handleGainEffect(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    durationMs: number,
+  ) {
+    for (let i = 0; i < this.effectTrackers.length; i++) {
+      this.effectTrackers[i]!.onGainEffect?.(targetId, effectId, timestamp, durationMs);
+    }
+  }
+
+  public handleLoseEffect(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    onCooldownReduce?: CooldownReduceCallback,
+  ) {
+    for (let i = 0; i < this.effectTrackers.length; i++) {
+      this.effectTrackers[i]!.onLoseEffect?.(
+        targetId,
+        effectId,
+        timestamp,
+        undefined,
+        onCooldownReduce,
+      );
+    }
+  }
+
+  public handleMpUpdate(targetId: string, currentMp: number) {
+    for (let i = 0; i < this.hpTrackers.length; i++) {
+      this.hpTrackers[i]!.onMpUpdate?.(targetId, currentMp);
+    }
+  }
+
+  public handleDeath(targetId: string) {
+    for (let i = 0; i < this.activeTrackerList.length; i++) {
+      this.activeTrackerList[i]!.tracker.onDeath?.(targetId);
+    }
+  }
+
+  public handleCombat(inCombat: boolean, timestamp: number) {
+    for (let i = 0; i < this.combatTrackers.length; i++) {
+      this.combatTrackers[i]!.onCombat?.(inCombat, timestamp);
+    }
   }
 
   /** 按日志行类型定向分发给真正关心的活跃 Tracker，避免全量广播 */

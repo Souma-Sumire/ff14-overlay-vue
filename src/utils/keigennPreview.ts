@@ -261,17 +261,135 @@ const PREVIEW_SKILL_SEEDS: PreviewSkillSeed[] = [
 
 const SCOPE_ORDER: Record<Scope, number> = { party: 0, other: 1, self: 2 };
 
-let cachedPreviewSkills: KeySkillSnapshot[] | null = null;
+const cachedPreviewSkillsByLocale = new Map<string, KeySkillSnapshot[]>();
+
+type PreviewLang = "zhCn" | "zhTw" | "en" | "ja";
+
+interface PreviewCopy {
+  source: string;
+  player: string;
+  autoAttack: string;
+  actions: Record<string, string>;
+  statuses: Record<string, string>;
+}
+
+const PREVIEW_COPY: Record<PreviewLang, PreviewCopy> = {
+  zhCn: {
+    source: "暗黑冲击",
+    player: "光之战士",
+    autoAttack: "攻击",
+    actions: {
+      negatron: "负电子流",
+      embrace: "仙光的拥抱",
+      concitation: "意气轩昂之策",
+      indom: "不屈不挠之策",
+    },
+    statuses: {
+      "72C": "超火流星",
+      "76A": "残暴弹",
+      A74: "骑士的加护",
+      "129": "鼓舞",
+      A7B: "刚玉之心",
+      "496": "干预",
+      "4A9": "雪仇",
+      A7C: "刚玉之清",
+      A73: "骑士的坚守",
+      "72F": "光之心",
+      "4A7": "铁壁",
+    },
+  },
+  zhTw: {
+    source: "暗黑衝擊",
+    player: "光之戰士",
+    autoAttack: "攻擊",
+    actions: {
+      negatron: "負電子流",
+      embrace: "仙光的擁抱",
+      concitation: "意氣軒昂之策",
+      indom: "不屈不撓之策",
+    },
+    statuses: {
+      "72C": "超火流星",
+      "76A": "殘暴彈",
+      A74: "騎士的加護",
+      "129": "鼓舞",
+      A7B: "剛玉之心",
+      "496": "干預",
+      "4A9": "雪仇",
+      A7C: "剛玉之清",
+      A73: "騎士的堅守",
+      "72F": "光之心",
+      "4A7": "鐵壁",
+    },
+  },
+  en: {
+    source: "Dark Shock",
+    player: "Warrior of Light",
+    autoAttack: "Attack",
+    actions: {
+      negatron: "Negatron Stream",
+      embrace: "Embrace",
+      concitation: "Concitation",
+      indom: "Indomitability",
+    },
+    statuses: {
+      "72C": "Superbolide",
+      "76A": "Brutal Shell",
+      A74: "Knight's Benediction",
+      "129": "Galvanize",
+      A7B: "Heart of Corundum",
+      "496": "Intervention",
+      "4A9": "Reprisal",
+      A7C: "Clarity of Corundum",
+      A73: "Knight's Resolve",
+      "72F": "Heart of Light",
+      "4A7": "Rampart",
+    },
+  },
+  ja: {
+    source: "ダークショック",
+    player: "光の戦士",
+    autoAttack: "攻撃",
+    actions: {
+      negatron: "ネガトロンストリーム",
+      embrace: "光の癒し",
+      concitation: "意気軒昂の策",
+      indom: "不撓不屈の策",
+    },
+    statuses: {
+      "72C": "ボーライド",
+      "76A": "ブルータルシェル",
+      A74: "ナイトの加護",
+      "129": "鼓舞",
+      A7B: "ハート・オブ・コランダム",
+      "496": "インターベンション",
+      "4A9": "リプライザル",
+      A7C: "クラリティ・オブ・コランダム",
+      A73: "ナイトの堅守",
+      "72F": "ハート・オブ・ライト",
+      "4A7": "ランパート",
+    },
+  },
+};
+
+function resolvePreviewCopy(locale?: string): PreviewCopy {
+  if (locale === "zhTw" || locale === "en" || locale === "ja") {
+    return PREVIEW_COPY[locale];
+  }
+  return PREVIEW_COPY.zhCn;
+}
 
 export function getSkillLayoutPreviewTargetId(): string {
   return PREVIEW_TARGET_ID;
 }
 
-export function getSkillLayoutPreviewSkills(): KeySkillSnapshot[] {
-  if (cachedPreviewSkills) return cachedPreviewSkills;
+export function getSkillLayoutPreviewSkills(locale?: string): KeySkillSnapshot[] {
+  const langKey = locale ?? "";
+  const cached = cachedPreviewSkillsByLocale.get(langKey);
+  if (cached) return cached;
 
   const built = PREVIEW_SKILL_SEEDS.map((seed) => {
-    const jobName = Util.jobToFullName(Util.jobEnumToJob(seed.ownerJob))?.simple2 ?? "";
+    const jobName = Util.jobToFullName(Util.jobEnumToJob(seed.ownerJob), locale)?.simple2 ?? "";
     return {
       id: seed.id,
       name: "",
@@ -301,15 +419,16 @@ export function getSkillLayoutPreviewSkills(): KeySkillSnapshot[] {
     return a.id - b.id;
   });
 
-  cachedPreviewSkills = built;
+  cachedPreviewSkillsByLocale.set(langKey, built);
   return built;
 }
 
-export function getAmountDetailPreview(anonymous: boolean): AmountDetailData {
-  const jobName = Util.jobToFullName(Util.jobEnumToJob(37))?.simple2 ?? "绝枪";
+export function getAmountDetailPreview(anonymous: boolean, locale?: string): AmountDetailData {
+  const copy = resolvePreviewCopy(locale);
+  const jobName = Util.jobToFullName(Util.jobEnumToJob(37), locale)?.simple2 ?? "";
   return {
-    source: "暗黑冲击",
-    targetName: anonymous ? jobName : "光之战士",
+    source: copy.source,
+    targetName: anonymous ? jobName : copy.player,
     targetIndex: 1,
     targetCount: 2,
     currentHp: 84250,
@@ -346,17 +465,19 @@ export function getDeathRecapPreview(
   anonymous: boolean,
   maxHpLabel: string,
   overkillLabel: string,
+  locale?: string,
 ): { summary: DeathRecapSummary; rows: DeathRecapRow[] } {
-  const jobName = Util.jobToFullName(Util.jobEnumToJob(37))?.simple2 ?? "绝枪";
-  const makeStatuses = (items: [string, string, string, boolean?][]) =>
+  const copy = resolvePreviewCopy(locale);
+  const jobName = Util.jobToFullName(Util.jobEnumToJob(37), locale)?.simple2 ?? "";
+  const makeStatuses = (items: [string, string, boolean?][]) =>
     items
-      .map(([id, title, dur, isPov]) => buildPreviewStatus(id, title, dur, isPov))
+      .map(([id, dur, isPov]) => buildPreviewStatus(id, copy.statuses[id] ?? id, dur, isPov))
       .filter((v): v is DeathRecapRow["keigenns"][number] => v !== null);
 
   return {
     summary: {
       time: "01:38",
-      target: anonymous ? jobName : "光之战士",
+      target: anonymous ? jobName : copy.player,
       maxHpText: maxHpLabel,
       overkillText: overkillLabel,
     },
@@ -369,14 +490,14 @@ export function getDeathRecapPreview(
         shieldBar: 0,
         amountStr: "-152,040",
         amountClass: "is-damage",
-        actionCN: "负电子流",
+        actionCN: copy.actions.negatron!,
         isKillBlow: true,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["72C", "超火流星", "9", true],
-          ["76A", "残暴弹", "22", true],
-          ["A74", "骑士的加护", "4"],
-          ["129", "鼓舞", "20"],
+          ["72C", "9", true],
+          ["76A", "22", true],
+          ["A74", "4"],
+          ["129", "20"],
         ]),
       },
       {
@@ -387,16 +508,16 @@ export function getDeathRecapPreview(
         shieldBar: 10,
         amountStr: "-47,356",
         amountClass: "is-damage",
-        actionCN: "攻击",
+        actionCN: copy.autoAttack,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["A7B", "刚玉之心", "1", true],
-          ["496", "干预", "1"],
-          ["A74", "骑士的加护", "7"],
-          ["76A", "残暴弹", "25", true],
-          ["129", "鼓舞", "23"],
-          ["4A9", "雪仇", "8"],
+          ["A7B", "1", true],
+          ["496", "1"],
+          ["A74", "7"],
+          ["76A", "25", true],
+          ["129", "23"],
+          ["4A9", "8"],
         ]),
       },
       {
@@ -407,14 +528,14 @@ export function getDeathRecapPreview(
         shieldBar: 12,
         amountStr: "+22,722",
         amountClass: "is-heal",
-        actionCN: "仙光的拥抱",
+        actionCN: copy.actions.embrace!,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["A7B", "刚玉之心", "3", true],
-          ["496", "干预", "3"],
-          ["A74", "骑士的加护", "9"],
-          ["129", "鼓舞", "24"],
+          ["A7B", "3", true],
+          ["496", "3"],
+          ["A74", "9"],
+          ["129", "24"],
         ]),
       },
       {
@@ -425,17 +546,17 @@ export function getDeathRecapPreview(
         shieldBar: 12,
         amountStr: "-24,634",
         amountClass: "is-damage",
-        actionCN: "攻击",
+        actionCN: copy.autoAttack,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["A7B", "刚玉之心", "5", true],
-          ["A7C", "刚玉之清", "1", true],
-          ["496", "干预", "5"],
-          ["A73", "骑士的坚守", "1"],
-          ["A74", "骑士的加护", "10"],
-          ["76A", "残暴弹", "27", true],
-          ["129", "鼓舞", "26"],
+          ["A7B", "5", true],
+          ["A7C", "1", true],
+          ["496", "5"],
+          ["A73", "1"],
+          ["A74", "10"],
+          ["76A", "27", true],
+          ["129", "26"],
         ]),
       },
       {
@@ -450,10 +571,10 @@ export function getDeathRecapPreview(
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["A7B", "刚玉之心", "7", true],
-          ["496", "干预", "7"],
-          ["A74", "骑士的加护", "12"],
-          ["129", "鼓舞", "28"],
+          ["A7B", "7", true],
+          ["496", "7"],
+          ["A74", "12"],
+          ["129", "28"],
         ]),
       },
       {
@@ -464,13 +585,13 @@ export function getDeathRecapPreview(
         shieldBar: 0,
         amountStr: "-30,928",
         amountClass: "is-damage",
-        actionCN: "攻击",
+        actionCN: copy.autoAttack,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["129", "鼓舞", "29"],
-          ["72F", "光之心", "10"],
-          ["4A9", "雪仇", "14"],
+          ["129", "29"],
+          ["72F", "10"],
+          ["4A9", "14"],
         ]),
       },
       {
@@ -481,12 +602,12 @@ export function getDeathRecapPreview(
         shieldBar: 10,
         amountStr: "+45,001",
         amountClass: "is-heal",
-        actionCN: "意气轩昂之策",
+        actionCN: copy.actions.concitation!,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["129", "鼓舞", "30"],
-          ["72F", "光之心", "11"],
+          ["129", "30"],
+          ["72F", "11"],
         ]),
       },
       {
@@ -497,12 +618,12 @@ export function getDeathRecapPreview(
         shieldBar: 0,
         amountStr: "+19,286",
         amountClass: "is-heal",
-        actionCN: "不屈不挠之策",
+        actionCN: copy.actions.indom!,
         isKillBlow: false,
         iconSrc: "",
         keigenns: makeStatuses([
-          ["4A7", "铁壁", "8", true],
-          ["72F", "光之心", "13"],
+          ["4A7", "8", true],
+          ["72F", "13"],
         ]),
       },
     ],

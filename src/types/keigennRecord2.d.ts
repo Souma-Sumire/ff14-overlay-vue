@@ -55,7 +55,6 @@ export interface RowPreCalculated {
   }[];
   originalDamageDisplay: string;
   hpPercent: number;
-  sortedSkills?: KeySkillSnapshot[];
 }
 
 export interface RowVO {
@@ -86,9 +85,7 @@ export interface RowVO {
   povId: string;
   reduction: number;
   isPvP: boolean;
-  keySkills?: KeySkillSnapshot[];
   skillCtx?: [rosterIdx: number, cdEventLen: number, resSnapIdx: number];
-  preCalculated?: RowPreCalculated;
 }
 
 export interface KeySkillSnapshot {
@@ -202,10 +199,10 @@ export interface ColumnarEncounterData {
   syncedHps: Int32Array;
   reductions: Float32Array;
   actorIdxs: Uint16Array;
-  actionStrIdxs: Uint16Array;
-  actionCNStrIdxs: Uint16Array;
-  sourceStrIdxs: Uint16Array;
-  idStrIdxs: Uint16Array;
+  actionStrIdxs: Uint32Array | Uint16Array;
+  actionCNStrIdxs: Uint32Array | Uint16Array;
+  sourceStrIdxs: Uint32Array | Uint16Array;
+  idStrIdxs: Uint32Array | Uint16Array;
   // bits 0..3: effectCode, 4..7: typeCode, 8..15: shield(0..255), 16..21: rowFlags, 22..26: targetIndex, 27..31: targetCount
   metaPacked: Uint32Array;
   keigennOffsets: Uint32Array;
@@ -221,6 +218,7 @@ export interface ColumnarEncounterData {
   nonHealCount: number;
   deathIndices: Int32Array;
   deathCount: number;
+  dotCount?: number;
   // 预采集的去重筛选选项索引（O(唯一项数) 生成表头下拉）
   nonHealActionStrIdxs: number[];
   nonHealActionCNStrIdxs: number[];

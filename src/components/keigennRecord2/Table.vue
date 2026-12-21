@@ -25,6 +25,7 @@ import { useLang } from "@/composables/useLang";
 import {
   collectDeathRecapRowIndices,
   findLastRowIndexBeforeDeath,
+  isAutoAttackName,
   ROW_FLAG_AA,
   ROW_FLAG_DOT,
   ROW_FLAG_PVP,
@@ -54,13 +55,11 @@ const props = withDefaults(
     version?: number;
     actionKey: "action" | "actionCN";
     onlyDeath?: boolean;
-    hideAutoAttack?: boolean;
     showHeals?: boolean;
   }>(),
   {
     version: 0,
     onlyDeath: false,
-    hideAutoAttack: false,
     showHeals: false,
   },
 );
@@ -188,7 +187,7 @@ const recapSummary = ref<DeathRecapSummary>({
   maxHpText: "",
   overkillText: "",
 });
-const ALL_STR = t("keigennRecord.cancelFilter");
+const allFilterStr = computed(() => t("keigennRecord.cancelFilter"));
 const deathByTerrainText = computed(() =>
   t("keigennRecord.deathByTerrain", {
     source: t("keigennRecord.deathTerrain"),
@@ -198,27 +197,59 @@ const onlyThisPlayerText = computed(() => t("keigennRecord.onlyThisPlayer"));
 const restoreAllText = computed(() => t("keigennRecord.restoreAll"));
 const deathRecapText = computed(() => t("keigennRecord.deathRecap"));
 
+let cachedFilterDataRef: ColumnarEncounterData | undefined;
+let cachedFilterKey = "";
+let cachedFilterSrcScanned = 0;
+let cachedFilterBuf: Int32Array = EMPTY_INT32;
+let cachedFilterLen = 0;
+
+function resetFilterCache() {
+  cachedFilterDataRef = undefined;
+  cachedFilterKey = "";
+  cachedFilterSrcScanned = 0;
+  cachedFilterBuf = EMPTY_INT32;
+  cachedFilterLen = 0;
+}
+
 const filteredView = computed<{ indices: Int32Array | null; count: number }>(() => {
   // 订阅实时追加版本号，使列式 TypedArray 原地追加时自动刷新视图
   void props.version;
   const d = props.columnar;
-  if (!d || d.count === 0) return { indices: EMPTY_INT32, count: 0 };
+  if (!d || d.count === 0) {
+    resetFilterCache();
+    return { indices: EMPTY_INT32, count: 0 };
+  }
 
   const allowHeals = store.debugShowHeals || props.showHeals;
   const onlyDeath = props.onlyDeath;
-  const hideAA = props.hideAutoAttack || !store.userOptions.parseAA;
-  const parseDoT = store.userOptions.parseDoT;
-  const actFilter = actionFilter.value && actionFilter.value !== ALL_STR ? actionFilter.value : "";
-  const tgtFilter = targetFilter.value && targetFilter.value !== ALL_STR ? targetFilter.value : "";
+  const showAA = store.userOptions.parseAA;
+  const showDoT = store.userOptions.parseDoT;
+  const allLabel = allFilterStr.value;
+  const actFilter = actionFilter.value && actionFilter.value !== allLabel ? actionFilter.value : "";
+  const tgtFilter = targetFilter.value && targetFilter.value !== allLabel ? targetFilter.value : "";
 
-  // O(1) 快速路径：无过滤条件时直接复用预建索引数组，零循环零分配
+  // O(1) 快速路径：无过滤条件（或当前场次无 DoT）时直接复用预建索引数组，零循环零分配
   if (onlyDeath && !actFilter && !tgtFilter) {
     return { indices: d.deathIndices, count: d.deathCount };
   }
-  if (!onlyDeath && !hideAA && parseDoT && !actFilter && !tgtFilter) {
+  const hasDot = d.dotCount === undefined ? true : d.dotCount > 0;
+  if (!onlyDeath && showAA && (showDoT || !hasDot) && !actFilter && !tgtFilter) {
     return allowHeals
       ? { indices: null, count: d.count }
       : { indices: d.nonHealIndices, count: d.nonHealCount };
+  }
+
+  const srcIndices = onlyDeath ? d.deathIndices : !allowHeals ? d.nonHealIndices : null;
+  const srcCount = onlyDeath ? d.deathCount : !allowHeals ? d.nonHealCount : d.count;
+  if (srcCount === 0) return { indices: EMPTY_INT32, count: 0 };
+
+  const filterKey = `${allowHeals ? 1 : 0}|${onlyDeath ? 1 : 0}|${showAA ? 1 : 0}|${showDoT ? 1 : 0}|${props.actionKey}|${actFilter}|${tgtFilter}`;
+  const isIncremental =
+    d === cachedFilterDataRef &&
+    filterKey === cachedFilterKey &&
+    srcCount >= cachedFilterSrcScanned;
+  if (isIncremental && srcCount === cachedFilterSrcScanned) {
+    return { indices: cachedFilterBuf, count: cachedFilterLen };
   }
 
   let matchActStrIdx = -1;
@@ -243,28 +274,43 @@ const filteredView = computed<{ indices: Int32Array | null; count: number }>(() 
     if (singleActorIdx === -1) return { indices: EMPTY_INT32, count: 0 };
   }
 
-  const srcIndices = onlyDeath ? d.deathIndices : !allowHeals ? d.nonHealIndices : null;
-  const srcCount = onlyDeath ? d.deathCount : !allowHeals ? d.nonHealCount : d.count;
-  if (srcCount === 0) return { indices: EMPTY_INT32, count: 0 };
+  let startPos = 0;
+  let out = cachedFilterBuf;
+  let outLen = 0;
+  if (isIncremental) {
+    startPos = cachedFilterSrcScanned;
+    outLen = cachedFilterLen;
+  } else {
+    cachedFilterDataRef = d;
+    cachedFilterKey = filterKey;
+    out = out.length >= srcCount ? out : new Int32Array(Math.max(256, srcCount));
+  }
 
   const metaPacked = d.metaPacked;
   const actionCol = props.actionKey === "action" ? d.actionStrIdxs : d.actionCNStrIdxs;
   const actorIdxs = d.actorIdxs;
-  const out = new Int32Array(srcCount);
-  let outLen = 0;
 
-  for (let i = 0; i < srcCount; i++) {
+  for (let i = startPos; i < srcCount; i++) {
     const rowIdx = srcIndices ? srcIndices[i]! : i;
     const flags = unpackRowFlags(metaPacked[rowIdx]!);
-    if (hideAA && (flags & ROW_FLAG_AA) !== 0) continue;
-    if (!parseDoT && (flags & ROW_FLAG_DOT) !== 0) continue;
+    if (!showAA && (flags & ROW_FLAG_AA) !== 0) continue;
+    if (!showDoT && (flags & ROW_FLAG_DOT) !== 0) continue;
     if (matchActStrIdx !== -1 && actionCol[rowIdx] !== matchActStrIdx) continue;
     if (singleActorIdx !== -1) {
       const aIdx = actorIdxs[rowIdx]!;
       if (multiActorSet ? !multiActorSet.has(aIdx) : aIdx !== singleActorIdx) continue;
     }
+    if (outLen >= out.length) {
+      const next = new Int32Array(Math.max(256, out.length * 2));
+      next.set(out);
+      out = next;
+    }
     out[outLen++] = rowIdx;
   }
+
+  cachedFilterBuf = out;
+  cachedFilterLen = outLen;
+  cachedFilterSrcScanned = srcCount;
 
   return { indices: out, count: outLen };
 });
@@ -356,6 +402,7 @@ watch(
 watch(
   () => props.columnar,
   (col) => {
+    resetFilterCache();
     closePopover();
     hoveredRow.value = null;
     tooltipMode.value = null;
@@ -473,7 +520,7 @@ function updateRecapData(deathRow: RowVO, deathRowIdx: number) {
       shieldBar,
       amountStr,
       amountClass,
-      actionCN: r.actionCN,
+      actionCN: props.actionKey === "action" ? r.action : r.actionCN,
       isKillBlow: killerRow?.key === r.key,
       iconSrc: "",
       keigenns: pre.keigenns,
@@ -844,18 +891,21 @@ function handleResizeStop() {
 }
 
 let lastActCacheKey = "";
-let cachedActionOptions: { label: string; value: string }[] = [{ label: ALL_STR, value: "" }];
+let cachedActionOptions: { label: string; value: string }[] = [];
 let lastActDataRef: ColumnarEncounterData | undefined;
 
 const actionOptions = computed(() => {
   void props.version;
   const d = props.columnar;
+  const allLabel = allFilterStr.value;
   if (!d || d.count === 0) {
     lastActDataRef = undefined;
     lastActCacheKey = "";
-    return [{ label: ALL_STR, value: "" }];
+    return [{ label: allLabel, value: "" }];
   }
   const allowHeals = store.debugShowHeals || props.showHeals;
+  const showAA = store.userOptions.parseAA;
+  const showDoT = store.userOptions.parseDoT;
   const idxList = allowHeals
     ? props.actionKey === "action"
       ? d.allActionStrIdxs
@@ -863,15 +913,17 @@ const actionOptions = computed(() => {
     : props.actionKey === "action"
       ? d.nonHealActionStrIdxs
       : d.nonHealActionCNStrIdxs;
-  const key = `${allowHeals ? 1 : 0}|${props.actionKey}|${idxList.length}`;
+  const key = `${allowHeals ? 1 : 0}|${showAA ? 1 : 0}|${showDoT ? 1 : 0}|${props.actionKey}|${idxList.length}|${locale.value}`;
   if (d === lastActDataRef && key === lastActCacheKey) {
     return cachedActionOptions;
   }
   lastActDataRef = d;
   lastActCacheKey = key;
-  const next: { label: string; value: string }[] = [{ label: ALL_STR, value: "" }];
+  const next: { label: string; value: string }[] = [{ label: allLabel, value: "" }];
   for (let i = 0; i < idxList.length; i++) {
     const act = d.strings[idxList[i]!] ?? "";
+    if (!showDoT && act === "DoT") continue;
+    if (!showAA && isAutoAttackName(act)) continue;
     next.push({ label: act, value: act });
   }
   cachedActionOptions = next;
@@ -879,18 +931,17 @@ const actionOptions = computed(() => {
 });
 
 let lastTgtCacheKey = "";
-let cachedTargetOptions: { label: string; fullLabel?: string; value: string; job: number }[] = [
-  { label: ALL_STR, value: "", job: -1 },
-];
+let cachedTargetOptions: { label: string; fullLabel?: string; value: string; job: number }[] = [];
 let lastTgtDataRef: ColumnarEncounterData | undefined;
 
 const targetOptions = computed(() => {
   void props.version;
   const d = props.columnar;
+  const allLabel = allFilterStr.value;
   if (!d || d.count === 0) {
     lastTgtDataRef = undefined;
     lastTgtCacheKey = "";
-    return [{ label: ALL_STR, value: "", job: -1 }];
+    return [{ label: allLabel, value: "", job: -1 }];
   }
   const allowHeals = store.debugShowHeals || props.showHeals;
   const actorIdxList = allowHeals ? d.allActorIdxs : d.nonHealActorIdxs;
@@ -923,7 +974,7 @@ const targetOptions = computed(() => {
   );
   const jobSeq = new Map<string, number>();
   const next: { label: string; fullLabel?: string; value: string; job: number }[] = [
-    { label: ALL_STR, value: "", job: -1 },
+    { label: allLabel, value: "", job: -1 },
   ];
   for (let i = 0; i < players.length; i++) {
     const p = players[i]!;
@@ -1205,7 +1256,7 @@ defineExpose({
                 :options="actionOptions"
                 :placeholder="t('keigennRecord.action')"
                 :width="isWide ? '6em' : '4.5em'"
-                @update="(v: string) => (actionFilter = v === ALL_STR ? '' : v)"
+                @update="(v: string) => (actionFilter = v === allFilterStr ? '' : v)"
               />
               <div
                 class="resize-handle"
@@ -1220,7 +1271,7 @@ defineExpose({
               :options="targetOptions"
               :placeholder="t('keigennRecord.target')"
               :width="isWide ? '4.4em' : '3.4em'"
-              @update="(v: string) => (targetFilter = v === ALL_STR ? '' : v)"
+              @update="(v: string) => (targetFilter = v === allFilterStr ? '' : v)"
             />
           </div>
           <div class="keigenn-header-cell col-amount is-align-right" role="columnheader">

@@ -2,7 +2,6 @@ import type {
   ColumnarEncounterData,
   EncounterActor,
   EncounterSkillHistory,
-  Keigenn,
   KeySkillSnapshot,
   PerformanceType,
   RowPreCalculated,
@@ -12,6 +11,10 @@ import type {
   SkillScope,
   Status,
 } from "@/types/keigennRecord2";
+import {
+  getSnapshotResourceExtraText,
+  isSnapshotResourceReady,
+} from "@/modules/jobResourceTracker";
 import {
   EFFECT_CODE_TO_VALUE,
   KEIGENN_STRIDE,
@@ -30,21 +33,22 @@ import {
 import { GLOBAL_SKILL_MAX_LEVEL } from "@/resources/globalSkills";
 import { getJobResourceActionCost } from "@/resources/jobResourceActionCost";
 import { DEFAULT_JOB_SORT_ORDER } from "@/resources/jobSortOrder";
-import { keigenns } from "@/resources/keigenn";
 import { keigennSkills } from "@/resources/keigennSkillResource";
 import { getActionChinese } from "@/resources/logic/actionChinese";
-import { completeIcon, stackUrl, statusData } from "@/resources/logic/status";
+import { resolveBakedActionMeta } from "@/resources/logic/actionMetaResolver";
+import { stackUrl } from "@/resources/logic/status";
 import { compareSame } from "@/utils/compareSaveAction";
 import { calculateCharges } from "@/utils/cooldown";
 import { idToSrc, parseDynamicValue } from "@/utils/dynamicValue";
 import {
+  keigennById,
   multiplierEffect,
-  universalVulnerableEnemy,
-  universalVulnerableFriendly,
+  universalVulnerableEnemyById,
+  universalVulnerableFriendlyById,
 } from "@/utils/keigenn";
 import { formatTimeMs } from "@/utils/time";
 import Util from "@/utils/util";
-import { getIconSrcByFullIcon, isActiveBlobUrl, rerouteImgSrc } from "@/utils/xivapi";
+import { getIconSrcByFullIcon, rerouteImgSrc } from "@/utils/xivapi";
 
 export const DEFAULT_JOB_SORT_INDEX = new Map<number, number>(
   DEFAULT_JOB_SORT_ORDER.map((job, idx) => [job, idx]),
@@ -89,22 +93,6 @@ export function getReductionColor(reduction: number): string {
 }
 
 const DEFAULT_STATUS_PERF: PerformanceType = { physics: 1, magic: 1, darkness: 1 };
-
-const keigennByIdNum = new Map<number, Keigenn>();
-for (let i = 0; i < keigenns.length; i++) {
-  const k = keigenns[i]!;
-  const entry = statusData[k.id];
-  const fullIcon = entry ? completeIcon(entry[1]) : completeIcon(0);
-  keigennByIdNum.set(k.id, { ...k, fullIcon } as Keigenn);
-}
-
-const universalByIdNum = new Map<number, { name: string; fullIcon: string }>();
-for (const entry of universalVulnerableFriendly.values()) {
-  universalByIdNum.set(entry.id, { name: entry.name, fullIcon: entry.fullIcon });
-}
-for (const entry of universalVulnerableEnemy.values()) {
-  universalByIdNum.set(entry.id, { name: entry.name, fullIcon: entry.fullIcon });
-}
 
 function formatRemainCentisec(centisec: number): string {
   if (centisec < 0) return "";
@@ -183,12 +171,14 @@ export function decodeColumnarRow(
       let canStack: boolean | undefined;
 
       if (isUniversal) {
-        const u = universalByIdNum.get(effectIdNum);
+        const u =
+          universalVulnerableFriendlyById.get(effectIdNum) ??
+          universalVulnerableEnemyById.get(effectIdNum);
         name = u?.name ?? effectName;
         fullIcon = u ? (count > 1 ? stackUrl(u.fullIcon, count) : u.fullIcon) : "";
         canStack = true;
       } else {
-        const k = keigennByIdNum.get(effectIdNum);
+        const k = keigennById.get(effectIdNum);
         if (k) {
           name = k.name;
           statusType = k.type;
@@ -280,24 +270,6 @@ export function getRowPreCalculated(
     return cached.value;
   }
 
-  // 兼容旧版 IndexedDB 已持久化的 preCalculated：首次渲染时惰性修正金额与失效 blob 图标
-  if (row.preCalculated) {
-    const legacy = row.preCalculated;
-    legacy.amountDisplay = formatThousands(row.amount);
-    const keigenns = legacy.keigenns;
-    for (let i = 0; i < keigenns.length; i++) {
-      const k = keigenns[i]!;
-      if (k.src.startsWith("blob:") && !isActiveBlobUrl(k.src)) {
-        const fullIcon = row.keigenns[i]?.fullIcon;
-        k.src = fullIcon ? getIconSrcByFullIcon(fullIcon) : "";
-      } else {
-        k.src = rerouteImgSrc(k.src);
-      }
-    }
-    rowPreCalculatedCache.set(row, { iconType, statusCN, value: legacy });
-    return legacy;
-  }
-
   const { amount, maxHp, currentHp, shield, type, reduction } = row;
   const shieldValue = Math.round((maxHp * +shield) / 100);
   const hpPercent = maxHp > 0 ? Math.round((currentHp / maxHp) * 100) : 0;
@@ -370,7 +342,7 @@ function getRosterSkeleton(roster: SkillRosterPlayer[], locale?: string): Roster
       list.push({
         id,
         groupId: compareSame(id),
-        name: getActionChinese(id) || "Unknown",
+        name: getActionChinese(id) || resolveBakedActionMeta(id)?.name || `#${id}`,
         icon: idToSrc(id),
         recast1000ms: recast,
         recastMs: recast * 1000,
@@ -388,11 +360,6 @@ function getRosterSkeleton(roster: SkillRosterPlayer[], locale?: string): Roster
   rosterSkeletonCache.set(roster, { locale: langKey, list });
   return list;
 }
-
-const SCH_JOB_ENUM = 28;
-const SCH_INDOM_ID = 3583;
-const SCH_EXCOG_ID = 7434;
-const SCH_RECITATION_RECAST_MS = 90000;
 
 export function resolveRowKeySkills(
   row: RowVO,
@@ -460,30 +427,22 @@ export function resolveRowKeySkills(
       let isResourceReady = true;
       if (item.resourceCost !== undefined) {
         jobResource = resSnap?.resources?.[item.ownerJob]?.[item.ownerId];
-        if (
-          item.ownerJob === SCH_JOB_ENUM &&
-          (item.id === SCH_INDOM_ID || item.id === SCH_EXCOG_ID) &&
-          resSnap?.schRecitation?.[item.ownerId]
-        ) {
-          isResourceReady = true;
-        } else {
-          isResourceReady = (jobResource ?? 0) >= item.resourceCost;
-        }
+        isResourceReady = isSnapshotResourceReady(
+          item.ownerJob,
+          item.ownerId,
+          item.id,
+          item.resourceCost,
+          resSnap,
+        );
       }
 
-      let extraText = "";
-      if (
-        item.ownerJob === SCH_JOB_ENUM &&
-        (item.id === SCH_INDOM_ID || item.id === SCH_EXCOG_ID)
-      ) {
-        const lastRec = resSnap?.schLastRecitationUsed?.[item.ownerId] ?? 0;
-        if (lastRec > 0) {
-          const recFreeAt = lastRec + SCH_RECITATION_RECAST_MS;
-          if (timestamp < recFreeAt) {
-            extraText = String(Math.ceil((recFreeAt - timestamp) / 1000));
-          }
-        }
-      }
+      const extraText = getSnapshotResourceExtraText(
+        item.ownerJob,
+        item.ownerId,
+        item.id,
+        timestamp,
+        resSnap,
+      );
 
       snapshots.push({
         id: item.id,
@@ -510,18 +469,8 @@ export function resolveRowKeySkills(
     return snapshots;
   }
 
-  // 兼容旧版持久化数据：仅在悬停查看时惰性修复失效 blob 图标
-  const legacy = row.preCalculated?.sortedSkills ?? row.keySkills ?? [];
-  for (let i = 0; i < legacy.length; i++) {
-    const s = legacy[i]!;
-    if (s.icon.startsWith("blob:") && !isActiveBlobUrl(s.icon)) {
-      s.icon = idToSrc(s.id);
-    } else {
-      s.icon = rerouteImgSrc(s.icon);
-    }
-  }
-  rowKeySkillsCache.set(row, { locale: langKey, list: legacy });
-  return legacy;
+  rowKeySkillsCache.set(row, { locale: langKey, list: [] });
+  return [];
 }
 
 export const invincibleEffect = [

@@ -123,10 +123,14 @@ const orderedJobs = computed<SortJobEntry[]>(() => {
   return fullOrder
     .map((jobEnum) => {
       const job = Util.jobEnumToJob(jobEnum);
-      const fullName = Util.jobToFullName(job);
+      const fullName = Util.jobToFullName(job, locale.value);
       return {
         jobEnum,
-        jobName: fullName?.[cLang] || fullName?.cn || fullName?.en || job,
+        jobName:
+          (locale.value === "zhTw" ? fullName?.tc : fullName?.[cLang]) ||
+          fullName?.cn ||
+          fullName?.en ||
+          job,
         jobIconSrc: getCachedJobIconUrl(Util.jobEnumToIcon(jobEnum), userOptions.iconType),
         role: resolveRole(jobEnum),
       };

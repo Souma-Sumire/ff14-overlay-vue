@@ -19,6 +19,29 @@ export interface ResourceTracker {
   updateTrackedPlayers: (playerIds: string[]) => void;
   /** 获取指定角色的当前资源量（如层数、忠义值等） */
   getResource: (characterId: string) => number | undefined;
+  /** 语义化事件入口：供无 splitLine 的解析引擎零切片直达调用 */
+  onAbility?: (sourceId: string, abilityId: number, timestamp: number, currentMp?: number) => void;
+  onGainEffect?: (
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    durationMs: number,
+  ) => void;
+  onLoseEffect?: (
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ) => void;
+  onMpUpdate?: (targetId: string, currentMp: number) => void;
+  onDeath?: (targetId: string) => void;
+  onCombat?: (inCombat: boolean, timestamp: number) => void;
+  onTick?: (
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ) => void;
   /** 获取状态版本号，用于在量谱变化时按需记录快照 */
   getStateVersion?: () => number;
   /** 导出当前追踪角色的状态用于惰性快照回放 */

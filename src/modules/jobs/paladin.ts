@@ -45,6 +45,27 @@ export class PaladinTracker extends BaseTracker {
     this.stateVersion++;
   }
 
+  public override onAbility(sourceId: string, abilityId: number) {
+    if (!this.playerIds.has(sourceId)) return;
+    if (abilityId === PLD_ACTION_IDS.ATTACK) {
+      this.addGauge(sourceId, 5);
+    } else if (
+      abilityId === PLD_ACTION_IDS.SHELLTRON ||
+      abilityId === PLD_ACTION_IDS.HOLY_SHELLTRON ||
+      abilityId === PLD_ACTION_IDS.INTERVENTION ||
+      abilityId === PLD_ACTION_IDS.COVER
+    ) {
+      this.consumeGauge(sourceId, 50);
+    }
+  }
+
+  public override onDeath(targetId: string) {
+    if (this.playerIds.has(targetId) && this.gauge[targetId] !== 0) {
+      this.gauge[targetId] = 0;
+      this.stateVersion++;
+    }
+  }
+
   public processLine(type: string, splitLine: string[]) {
     switch (type) {
       case "21": // Ability
@@ -53,28 +74,12 @@ export class PaladinTracker extends BaseTracker {
           const sourceId = splitLine[logDefinitions.Ability.fields.sourceId]!;
           if (!this.playerIds.has(sourceId)) return;
           const id = Number.parseInt(splitLine[logDefinitions.Ability.fields.id]!, 16);
-
-          if (id === PLD_ACTION_IDS.ATTACK) {
-            this.addGauge(sourceId, 5);
-          } else if (
-            id === PLD_ACTION_IDS.SHELLTRON ||
-            id === PLD_ACTION_IDS.HOLY_SHELLTRON ||
-            id === PLD_ACTION_IDS.INTERVENTION ||
-            id === PLD_ACTION_IDS.COVER
-          ) {
-            this.consumeGauge(sourceId, 50);
-          }
+          this.onAbility(sourceId, id);
         }
         break;
 
       case "25": // Death
-        {
-          const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId) && this.gauge[targetId] !== 0) {
-            this.gauge[targetId] = 0;
-            this.stateVersion++;
-          }
-        }
+        this.onDeath(splitLine[logDefinitions.WasDefeated.fields.targetId]!);
         break;
     }
   }

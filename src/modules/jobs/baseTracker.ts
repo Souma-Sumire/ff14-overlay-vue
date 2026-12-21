@@ -28,6 +28,33 @@ export abstract class BaseTracker implements ResourceTracker {
     onCooldownReduce?: CooldownReduceCallback,
   ): void;
   public abstract getResource(characterId: string): number | undefined;
+  public onAbility?(
+    sourceId: string,
+    abilityId: number,
+    timestamp: number,
+    currentMp?: number,
+  ): void;
+  public onGainEffect?(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    durationMs: number,
+  ): void;
+  public onLoseEffect?(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ): void;
+  public onMpUpdate?(targetId: string, currentMp: number): void;
+  public onDeath?(targetId: string): void;
+  public onCombat?(inCombat: boolean, timestamp: number): void;
+  public onTick?(
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ): void;
   public exportTrackedState?(): {
     resources?: Record<string, number>;
     schRecitation?: Record<string, boolean>;

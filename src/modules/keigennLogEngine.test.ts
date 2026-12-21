@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { processAbilityLine } from "@/utils/flags";
-import { ROW_FLAG_AA, unpackRowFlags } from "./keigennColumnar";
+import {
+  decodeFlagsPacked,
+  isShiftFlagInt,
+  processAbilityLine,
+  processFlags,
+  unscrambleDamageRange,
+} from "@/utils/flags";
+import { ColumnarTableBuilder, ROW_FLAG_AA, ROW_FLAG_DOT, unpackRowFlags } from "./keigennColumnar";
 import { KeigennLogEngine } from "./keigennLogEngine";
 
 /** 偏移毫秒 → ACT 时间戳（同一小时内） */
@@ -56,10 +62,8 @@ function effect(t: number, seq: string, hp: number, targetId = PLAYER, targetNam
   return `37|${ts(t)}|${targetId}|${targetName}|${seq}|${hp}|100000|0|0|0|hash`;
 }
 
-function makeEngine(parseAA = false) {
+function makeEngine() {
   const engine = new KeigennLogEngine([], {
-    parseAA,
-    parseDoT: false,
     actionCN: true,
     lang: "zhCn",
   });
@@ -140,7 +144,7 @@ describe("37 结算血量回填", () => {
     let updates = 0;
     const engine = new KeigennLogEngine(
       [],
-      { parseAA: false, parseDoT: false, actionCN: true, lang: "zhCn" },
+      { actionCN: true, lang: "zhCn" },
       { onRowUpdated: () => updates++ },
     );
     engine.setPrimaryPlayerFromOverlay(0x10000001);
@@ -218,37 +222,18 @@ describe("21 伤害效果槽", () => {
   });
 });
 
-describe("parseAA 过滤", () => {
-  it("中文表有非平 A 译名的 unknown_ 技能保留原名且不标记为平 A", () => {
-    const engine = makeEngine(false);
-    // 0xBAB0 在中文表里的译名为「岩石弹」
-    engine.processLine(hit(2000, "00004000", undefined, "BAB0", "unknown_bab0"));
-    const data = engine.getActiveEncounter().builder.data;
-    expect(data.count).toBe(1);
-    expect(data.strings[data.actionStrIdxs[0]!]).toBe("unknown_bab0");
-    expect(data.strings[data.actionCNStrIdxs[0]!]).toBe("岩石弹");
-    expect(unpackRowFlags(data.metaPacked[0]!) & ROW_FLAG_AA).toBe(0);
-  });
-
-  it("真正的平 A 与未收录的 unknown_ 技能在 parseAA=false 时会被过滤", () => {
-    const engine = makeEngine(false);
-    engine.processLine(hit(2000, "00004010", undefined, "7", "unknown_7"));
-    engine.processLine(hit(2100, "00004011", undefined, "8C49", "unknown_8c49"));
-    engine.processLine(hit(2200, "00004012", undefined, "FFFFFE", "unknown_fffffe"));
-    engine.processLine(hit(2300, "00004013", undefined, "8", "攻击"));
-    engine.processLine(hit(2400, "00004014", undefined, "9", "Attack"));
-    const data = engine.getActiveEncounter().builder.data;
-    expect(data.count).toBe(0);
-  });
-
-  it("parseAA=true 时保留平 A 与 unknown_ 技能，且名称与 ROW_FLAG_AA 保持一致", () => {
-    const engine = makeEngine(true);
+describe("AA 与 DoT 始终入库并打标", () => {
+  it("平 A、unknown_ 技能与 DoT 行均保留入库，且正确设置 ROW_FLAG_AA / ROW_FLAG_DOT / dotCount", () => {
+    const engine = makeEngine();
     engine.processLine(hit(2000, "00004020", undefined, "9", "Attack"));
     engine.processLine(hit(2100, "00004021", undefined, "8C49", "unknown_8c49"));
     engine.processLine(hit(2200, "00004022", undefined, "7", "unknown_7"));
     engine.processLine(hit(2300, "00004023", undefined, "BAB0", "unknown_bab0"));
+    engine.processLine(`24|${ts(2400)}|${PLAYER}|${NAME}|DoT|0|3E8|50000|100000|0|0|hash`);
     const data = engine.getActiveEncounter().builder.data;
-    expect(data.count).toBe(4);
+    expect(data.count).toBe(5);
+    expect(data.dotCount).toBe(1);
+    expect(unpackRowFlags(data.metaPacked[0]!) & ROW_FLAG_AA).not.toBe(0);
     expect(data.strings[data.actionStrIdxs[1]!]).toBe("攻击");
     expect(data.strings[data.actionCNStrIdxs[1]!]).toBe("攻击");
     expect(unpackRowFlags(data.metaPacked[1]!) & ROW_FLAG_AA).not.toBe(0);
@@ -258,5 +243,128 @@ describe("parseAA 过滤", () => {
     expect(data.strings[data.actionStrIdxs[3]!]).toBe("unknown_bab0");
     expect(data.strings[data.actionCNStrIdxs[3]!]).toBe("岩石弹");
     expect(unpackRowFlags(data.metaPacked[3]!) & ROW_FLAG_AA).toBe(0);
+    expect(unpackRowFlags(data.metaPacked[4]!) & ROW_FLAG_DOT).not.toBe(0);
+    expect(data.strings[data.actionStrIdxs[4]!]).toBe("DoT");
+  });
+});
+
+describe("统一基元与列式索引回归", () => {
+  it("flags 共享基元与 processFlags 口径一致", () => {
+    expect(isShiftFlagInt(0xe80e)).toBe(true);
+    expect(isShiftFlagInt(0x1e)).toBe(false);
+    expect(unscrambleDamageRange("186A00000", 0, 9)).toBe(100000);
+    expect(processFlags("550003")).toMatchObject({ effect: "damage done", type: "magic" });
+    expect(processFlags("200004")).toMatchObject({ effect: "heal", type: "heal" });
+    expect(decodeFlagsPacked(0x60003) & 0xf).toBe(0);
+    expect((decodeFlagsPacked(0x60003) >>> 4) & 0xf).toBe(2);
+  });
+
+  it("列式字符串索引列使用 Uint32Array 可存储超过 65535 的索引", () => {
+    const builder = new ColumnarTableBuilder(0, "", 4);
+    expect(builder.data.actionStrIdxs).toBeInstanceOf(Uint32Array);
+    expect(builder.data.actionCNStrIdxs).toBeInstanceOf(Uint32Array);
+    expect(builder.data.sourceStrIdxs).toBeInstanceOf(Uint32Array);
+    expect(builder.data.idStrIdxs).toBeInstanceOf(Uint32Array);
+    builder.appendRow(0, 100, 100, 100, -1, 0, 0, 70000, 70001, 70002, 70003, 0, 0, 0, -1, 0, -1);
+    expect(builder.data.actionStrIdxs[0]).toBe(70000);
+    expect(builder.data.actionCNStrIdxs[0]).toBe(70001);
+    expect(builder.data.sourceStrIdxs[0]).toBe(70002);
+    expect(builder.data.idStrIdxs[0]).toBe(70003);
+  });
+});
+
+describe("JobResourceManager 统一追踪回归", () => {
+  it("学者秘策免消耗并在死亡时清理秘策状态", () => {
+    const schId = "10000003";
+    const engine = new KeigennLogEngine([], {
+      actionCN: true,
+      lang: "zhCn",
+    });
+    engine.setPrimaryPlayerFromOverlay(0x10000003);
+    engine.setPartyFromOverlay([{ id: schId, name: "SCH", inParty: true, job: 28, level: 100 }]);
+    engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
+    engine.processLine(`260|${ts(1000)}|1|1|hash`);
+    // 以太超流 (0xA6 = 166) -> 3 层
+    const flow = hit(1200, "00000001", undefined, "A6", "Aetherflow", {
+      targetId: schId,
+      targetName: "SCH",
+    }).split("|");
+    flow[2] = schId;
+    flow[3] = "SCH";
+    engine.processLine(flow.join("|"));
+    // 获得秘策状态 (0x768 = 1896)
+    engine.processLine(`26|${ts(1300)}|768|秘策|15.00|${schId}|SCH|${schId}|SCH|00|0|0|hash`);
+    // 施放不屈不挠之策 (0xDFF = 3583) 不应消耗以太超流层数
+    const indom = hit(1400, "00000002", undefined, "DFF", "Indomitability", {
+      targetId: schId,
+      targetName: "SCH",
+    }).split("|");
+    indom[2] = schId;
+    indom[3] = "SCH";
+    engine.processLine(indom.join("|"));
+    engine.processLine(
+      hit(1500, "00000003", undefined, "ABCD", "Hit", { targetId: schId, targetName: "SCH" }),
+    );
+    const snapBeforeDeath = engine.getActiveEncounter().skillHistory.resourceSnapshots.at(-1);
+    expect(snapBeforeDeath?.resources?.[28]?.[schId]).toBe(3);
+    expect(snapBeforeDeath?.schRecitation?.[schId]).toBe(true);
+
+    // 死亡后层数归零且秘策状态清除
+    engine.processLine(`25|${ts(1600)}|${schId}|SCH|${BOSS}|Boss|hash`);
+    const snapAfterDeath = engine.getActiveEncounter().skillHistory.resourceSnapshots.at(-1);
+    expect(snapAfterDeath?.resources?.[28]?.[schId]).toBe(0);
+    expect(snapAfterDeath?.schRecitation?.[schId]).toBeUndefined();
+  });
+
+  it("绘灵涂层提前破碎触发 60s 冷却缩减事件", () => {
+    const pctId = "10000004";
+    const engine = new KeigennLogEngine([{ id: 34685, minLevel: 10 }], {
+      actionCN: true,
+      lang: "zhCn",
+    });
+    engine.setPrimaryPlayerFromOverlay(0x10000004);
+    engine.setPartyFromOverlay([{ id: pctId, name: "PCT", inParty: true, job: 42, level: 100 }]);
+    engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
+    engine.processLine(`260|${ts(1000)}|1|1|hash`);
+    // 获得坦培拉涂层状态 (0xE66 = 3686) 持续 10s
+    engine.processLine(`26|${ts(1200)}|E66|坦培拉涂层|10.00|${pctId}|PCT|${pctId}|PCT|00|0|0|hash`);
+    // 2s 后提前失去涂层
+    engine.processLine(`30|${ts(3200)}|E66|坦培拉涂层|0.00|${pctId}|PCT|${pctId}|PCT|00|0|0|hash`);
+    // 再过 500ms 触发观察期结算（非油性转化）
+    engine.processLine(
+      hit(3700, "00000010", undefined, "ABCD", "Hit", { targetId: pctId, targetName: "PCT" }),
+    );
+
+    const reduceEv = engine
+      .getActiveEncounter()
+      .skillHistory.cooldownEvents.find((ev) => ev[3] === 1 && ev[0] === pctId);
+    expect(reduceEv).toEqual([pctId, 34685, 60000, 1]);
+  });
+
+  it("切职业后清理旧职业追踪状态", () => {
+    const pid = "10000005";
+    const engine = new KeigennLogEngine([], {
+      actionCN: true,
+      lang: "zhCn",
+    });
+    engine.setPrimaryPlayerFromOverlay(0x10000005);
+    engine.setPartyFromOverlay([{ id: pid, name: "Player", inParty: true, job: 19, level: 100 }]);
+    engine.processLine(`01|${ts(0)}|FFFF|测试副本|hash`);
+    engine.processLine(`260|${ts(1000)}|1|1|hash`);
+    engine.processLine(
+      hit(1100, "00000020", undefined, "ABCD", "Hit", { targetId: pid, targetName: "Player" }),
+    );
+    expect(
+      engine.getActiveEncounter().skillHistory.resourceSnapshots.at(-1)?.resources?.[19]?.[pid],
+    ).toBe(100);
+
+    // 切换为黑骑 (32)
+    engine.setPartyFromOverlay([{ id: pid, name: "Player", inParty: true, job: 32, level: 100 }]);
+    engine.processLine(
+      hit(1200, "00000021", undefined, "ABCD", "Hit", { targetId: pid, targetName: "Player" }),
+    );
+    const snap = engine.getActiveEncounter().skillHistory.resourceSnapshots.at(-1);
+    expect(snap?.resources?.[19]?.[pid]).toBeUndefined();
+    expect(snap?.resources?.[32]?.[pid]).toBe(10000);
   });
 });

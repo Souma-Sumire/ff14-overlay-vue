@@ -13,6 +13,11 @@ const PCT_STATUS_IDS = {
   TEMPERA_GRASSA: 3687, // 油性坦培拉涂层 (状态)
 };
 
+export const PCT_TRACKED_STATUS_IDS: readonly number[] = [
+  PCT_STATUS_IDS.TEMPERA_COAT,
+  PCT_STATUS_IDS.TEMPERA_GRASSA,
+];
+
 interface ActiveShield {
   type: "coat" | "grassa";
   expiresAt: number; // 预计自然结束的时间戳
@@ -62,7 +67,7 @@ export class PictomancerTracker extends BaseTracker {
   // 检查是否有等待判定的涂层已经超过了 300ms 观察期
   private checkPending(
     currentTimestamp: number,
-    cooldownTracker: Record<string, Record<number, number[]>>,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
     onCooldownReduce?: CooldownReduceCallback,
   ) {
     for (const charId in this.pendingTransitions) {
@@ -73,6 +78,77 @@ export class PictomancerTracker extends BaseTracker {
         delete this.pendingTransitions[charId];
         this.pendingCount--;
       }
+    }
+  }
+
+  public override onTick(
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ) {
+    if (this.pendingCount > 0 && Number.isFinite(timestamp) && timestamp > 0) {
+      this.checkPending(timestamp, cooldownTracker, onCooldownReduce);
+    }
+  }
+
+  public override onDeath(targetId: string) {
+    delete this.activeShields[targetId];
+    if (this.pendingTransitions[targetId] !== undefined) {
+      delete this.pendingTransitions[targetId];
+      this.pendingCount--;
+    }
+  }
+
+  public override onGainEffect(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    durationMs: number,
+  ) {
+    if (!this.playerIds.has(targetId)) return;
+    if (effectId !== PCT_STATUS_IDS.TEMPERA_COAT && effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA) {
+      return;
+    }
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+
+    if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
+      this.activeShields[targetId] = { type: "coat", expiresAt: timestamp + durationMs };
+    } else {
+      this.activeShields[targetId] = { type: "grassa", expiresAt: timestamp + durationMs };
+      if (this.pendingTransitions[targetId] !== undefined) {
+        delete this.pendingTransitions[targetId];
+        this.pendingCount--;
+      }
+    }
+  }
+
+  public override onLoseEffect(
+    targetId: string,
+    effectId: number,
+    timestamp: number,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
+    onCooldownReduce?: CooldownReduceCallback,
+  ) {
+    if (!this.playerIds.has(targetId)) return;
+    if (effectId !== PCT_STATUS_IDS.TEMPERA_COAT && effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA) {
+      return;
+    }
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+
+    const shield = this.activeShields[targetId];
+    if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
+      if (shield?.type === "coat") {
+        if (shield.expiresAt - timestamp > 500) {
+          if (this.pendingTransitions[targetId] === undefined) this.pendingCount++;
+          this.pendingTransitions[targetId] = timestamp;
+        }
+        delete this.activeShields[targetId];
+      }
+    } else if (shield?.type === "grassa") {
+      if (shield.expiresAt - timestamp > 500) {
+        this.reduceCooldown(targetId, 30000, cooldownTracker, onCooldownReduce);
+      }
+      delete this.activeShields[targetId];
     }
   }
 
@@ -98,89 +174,26 @@ export class PictomancerTracker extends BaseTracker {
 
     if (!isEffectLine) return;
 
-    switch (type) {
-      case "26": // GainsEffect (获得状态)
-        {
-          const targetId = splitLine[logDefinitions.GainsEffect.fields.targetId]!;
-          if (!this.playerIds.has(targetId)) return;
-          const effectId = Number.parseInt(
-            splitLine[logDefinitions.GainsEffect.fields.effectId]!,
-            16,
-          );
-          if (
-            effectId !== PCT_STATUS_IDS.TEMPERA_COAT &&
-            effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA
-          ) {
-            return;
-          }
-          if (timestamp === undefined) {
-            timestamp = parseActTimestampMs(splitLine[1]);
-          }
-          if (!Number.isFinite(timestamp) || timestamp <= 0) return;
-
-          const durationStr = splitLine[logDefinitions.GainsEffect.fields.duration];
-          const duration = durationStr ? Number.parseFloat(durationStr) : 0;
-
-          if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
-            // 获得普通涂层
-            this.activeShields[targetId] = { type: "coat", expiresAt: timestamp + duration * 1000 };
-          } else {
-            // 获得油性涂层 (由普通涂层转化而来)
-            this.activeShields[targetId] = {
-              type: "grassa",
-              expiresAt: timestamp + duration * 1000,
-            };
-            // 成功转化为油性，清空待定标记，防止触发普通破碎
-            if (this.pendingTransitions[targetId] !== undefined) {
-              delete this.pendingTransitions[targetId];
-              this.pendingCount--;
-            }
-          }
-        }
-        break;
-
-      case "30": // LosesEffect (状态消失)
-        {
-          const targetId = splitLine[logDefinitions.LosesEffect.fields.targetId]!;
-          if (!this.playerIds.has(targetId)) return;
-          const effectId = Number.parseInt(
-            splitLine[logDefinitions.LosesEffect.fields.effectId]!,
-            16,
-          );
-          if (
-            effectId !== PCT_STATUS_IDS.TEMPERA_COAT &&
-            effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA
-          ) {
-            return;
-          }
-          if (timestamp === undefined) {
-            timestamp = parseActTimestampMs(splitLine[1]);
-          }
-          if (!Number.isFinite(timestamp) || timestamp <= 0) return;
-
-          if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
-            const shield = this.activeShields[targetId];
-            if (shield?.type === "coat") {
-              // 判定是否早于 500ms 结束
-              if (shield.expiresAt - timestamp > 500) {
-                // 进入 300ms 观察期，看后续是否有获得油性的日志
-                if (this.pendingTransitions[targetId] === undefined) this.pendingCount++;
-                this.pendingTransitions[targetId] = timestamp;
-              }
-              delete this.activeShields[targetId];
-            }
-          } else {
-            const shield = this.activeShields[targetId];
-            if (shield?.type === "grassa") {
-              // 油性涂层无法转化，提前消失直接判定为破碎。减 30s。
-              if (shield.expiresAt - timestamp > 500) {
-                this.reduceCooldown(targetId, 30000, cooldownTracker, onCooldownReduce);
-              }
-              delete this.activeShields[targetId];
-            }
-          }
-        }
-        break;
+    if (type === "26") {
+      const targetId = splitLine[logDefinitions.GainsEffect.fields.targetId]!;
+      if (!this.playerIds.has(targetId)) return;
+      const effectId = Number.parseInt(splitLine[logDefinitions.GainsEffect.fields.effectId]!, 16);
+      if (effectId !== PCT_STATUS_IDS.TEMPERA_COAT && effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA) {
+        return;
+      }
+      if (timestamp === undefined) timestamp = parseActTimestampMs(splitLine[1]);
+      const durationStr = splitLine[logDefinitions.GainsEffect.fields.duration];
+      const durationMs = durationStr ? Number.parseFloat(durationStr) * 1000 : 0;
+      this.onGainEffect(targetId, effectId, timestamp, durationMs);
+    } else {
+      const targetId = splitLine[logDefinitions.LosesEffect.fields.targetId]!;
+      if (!this.playerIds.has(targetId)) return;
+      const effectId = Number.parseInt(splitLine[logDefinitions.LosesEffect.fields.effectId]!, 16);
+      if (effectId !== PCT_STATUS_IDS.TEMPERA_COAT && effectId !== PCT_STATUS_IDS.TEMPERA_GRASSA) {
+        return;
+      }
+      if (timestamp === undefined) timestamp = parseActTimestampMs(splitLine[1]);
+      this.onLoseEffect(targetId, effectId, timestamp, cooldownTracker, onCooldownReduce);
     }
   }
 
@@ -193,18 +206,17 @@ export class PictomancerTracker extends BaseTracker {
   private reduceCooldown(
     characterId: string,
     amountMs: number,
-    cooldownTracker: Record<string, Record<number, number[]>>,
+    cooldownTracker?: Record<string, Record<number, number[]>>,
     onCooldownReduce?: CooldownReduceCallback,
   ) {
-    const jobCooldowns = cooldownTracker[characterId];
-    if (jobCooldowns) {
-      const history = jobCooldowns[PCT_ACTION_IDS.TEMPERA_COAT];
+    if (cooldownTracker) {
+      const history = cooldownTracker[characterId]?.[PCT_ACTION_IDS.TEMPERA_COAT];
       if (history && history.length > 0) {
         // 通过回溯最后一次技能施放的时间戳来“伪造”CD 进度
         const lastIdx = history.length - 1;
         history[lastIdx] = (history[lastIdx] ?? 0) - amountMs;
-        onCooldownReduce?.(characterId, PCT_ACTION_IDS.TEMPERA_COAT, amountMs);
       }
     }
+    onCooldownReduce?.(characterId, PCT_ACTION_IDS.TEMPERA_COAT, amountMs);
   }
 }

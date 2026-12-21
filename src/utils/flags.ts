@@ -20,6 +20,127 @@ type DamageType =
   | "dot"
   | "heal";
 
+export const FLAG_EFFECT_DAMAGE_DONE = 0;
+export const FLAG_EFFECT_DODGE = 1;
+export const FLAG_EFFECT_BLOCKED = 2;
+export const FLAG_EFFECT_PARRIED = 3;
+export const FLAG_EFFECT_INSTANT_DEATH = 4;
+export const FLAG_EFFECT_HEAL = 5;
+
+export const FLAG_TYPE_PHYSICS = 0;
+export const FLAG_TYPE_MAGIC = 1;
+export const FLAG_TYPE_DARKNESS = 2;
+export const FLAG_TYPE_DOT = 3;
+export const FLAG_TYPE_HEAL = 4;
+
+const EFFECT_CODE_TO_NAME: readonly DamageEffect[] = [
+  "damage done",
+  "dodge",
+  "blocked damage",
+  "parried damage",
+  "instant death",
+  "heal",
+];
+
+const TYPE_CODE_TO_NAME: readonly DamageType[] = ["physics", "magic", "darkness", "dot", "heal"];
+
+export function parseHexRange(text: string, s: number, e: number): number {
+  if (s >= e) return -1;
+  let val = 0;
+  for (let i = s; i < e; i++) {
+    const c = text.charCodeAt(i);
+    let d: number;
+    if (c >= 48 && c <= 57) d = c - 48;
+    else if (c >= 65 && c <= 70) d = c - 55;
+    else if (c >= 97 && c <= 102) d = c - 87;
+    else return -1;
+    val = val * 16 + d;
+  }
+  return val;
+}
+
+export function unscrambleDamageRange(text: string, s: number, e: number): number {
+  const len = e - s;
+  if (len <= 4) return 0;
+  const highEnd = e - 4;
+  let damage = parseHexRange(text, s, highEnd);
+  if (damage < 0) return 0;
+  if (text.charCodeAt(highEnd) === 52) {
+    // third byte == 0x40
+    const rightDamage = parseHexRange(text, e - 2, e);
+    if (rightDamage >= 0) {
+      damage = damage - rightDamage + (rightDamage << 16);
+    }
+  }
+  return damage;
+}
+
+export function isShiftFlagInt(flagInt: number): boolean {
+  return (
+    flagInt >= 0 &&
+    (flagInt === 0x3e ||
+      flagInt === 0x113 ||
+      flagInt === 0x213 ||
+      flagInt === 0x313 ||
+      flagInt === 0xa10 ||
+      (flagInt & 0xff) === 0x0e)
+  );
+}
+
+export function isHealFlagLowByte(lowByte: number): boolean {
+  return lowByte === 0x04;
+}
+
+export function isAttackFlagLowByte(lowByte: number): boolean {
+  return (
+    lowByte === 0x03 || lowByte === 0x01 || lowByte === 0x05 || lowByte === 0x06 || lowByte === 0x36
+  );
+}
+
+export function decodeFlagsPacked(flag: number): number {
+  let effectCode: number;
+  const lowByte = flag & 0xff;
+  const lowNib = flag & 0xf;
+  if (lowByte === 0x33) {
+    effectCode = FLAG_EFFECT_INSTANT_DEATH;
+  } else if (lowNib === 1) {
+    effectCode = FLAG_EFFECT_DODGE;
+  } else if (lowNib === 3) {
+    effectCode = FLAG_EFFECT_DAMAGE_DONE;
+  } else if (lowNib === 4) {
+    effectCode = FLAG_EFFECT_HEAL;
+  } else if (lowNib === 5) {
+    effectCode = FLAG_EFFECT_BLOCKED;
+  } else if (lowNib === 6) {
+    effectCode = FLAG_EFFECT_PARRIED;
+  } else {
+    effectCode = FLAG_EFFECT_DAMAGE_DONE;
+  }
+
+  if (effectCode === FLAG_EFFECT_HEAL) {
+    return (FLAG_TYPE_HEAL << 4) | FLAG_EFFECT_HEAL;
+  }
+
+  const nib4 = (flag >>> 16) & 0xf;
+  let typeCode = FLAG_TYPE_PHYSICS;
+  if (
+    (flag >= 0x10000 && nib4 >= 1 && nib4 <= 4 && (lowNib === 3 || lowNib === 5)) ||
+    lowNib === 1 ||
+    lowNib === 6
+  ) {
+    typeCode = FLAG_TYPE_PHYSICS;
+  } else if (flag === 0xe || (flag >= 0x50000 && nib4 === 5)) {
+    typeCode = FLAG_TYPE_MAGIC;
+  } else if (
+    flag === 0x3 ||
+    (flag >= 0x103 && flag <= 0x903 && lowByte === 0x03 && ((flag >>> 8) & 0xf) <= 9) ||
+    (flag >= 0x60000 && nib4 === 6)
+  ) {
+    typeCode = FLAG_TYPE_DARKNESS;
+  }
+  return (typeCode << 4) | effectCode;
+}
+
 const processFlagsCache = new Map<
   string,
   { effect: DamageEffect; properties: DamageProperties; type: DamageType }
@@ -28,9 +149,11 @@ const processFlagsCache = new Map<
 function processFlags(flag: string) {
   const cached = processFlagsCache.get(flag);
   if (cached) return cached;
-  const effect = processEffect(flag);
+  const flagInt = parseHexRange(flag, 0, flag.length);
+  const packed = flagInt >= 0 ? decodeFlagsPacked(flagInt) : 0;
+  const effect = EFFECT_CODE_TO_NAME[packed & 0xf] ?? "damage done";
+  const type = effect === "heal" ? "heal" : (TYPE_CODE_TO_NAME[(packed >>> 4) & 0xf] ?? "physics");
   const properties = processProperties(flag);
-  const type = effect === "heal" ? "heal" : processType(flag);
   const result = { effect, properties, type };
   if (processFlagsCache.size < 2048) {
     processFlagsCache.set(flag, result);
@@ -56,25 +179,6 @@ function processFlags(flag: string) {
 // 0x000004 = heal (治疗)
 // 0x200004 = crit heal (暴击治疗)
 
-function processEffect(flag: string): DamageEffect {
-  switch (true) {
-    case flag.endsWith("33"):
-      return "instant death";
-    case flag.endsWith("1"):
-      return "dodge";
-    case flag.endsWith("3"):
-      return "damage done";
-    case flag.endsWith("4"):
-      return "heal";
-    case flag.endsWith("5"):
-      return "blocked damage";
-    case flag.endsWith("6"):
-      return "parried damage";
-    default:
-      return "damage done";
-  }
-}
-
 // 0x2000 = crit damage
 // 0x4000 = direct hit damage
 // 0x6000 = crit direct hit damage
@@ -94,71 +198,29 @@ function processProperties(flag: string): DamageProperties {
   }
 }
 
-// 0x50000 = magic
-// 0x60000 = darkness
-// 740003  = Shot (physics?)?
-
-function processType(flag: string): DamageType {
-  switch (true) {
-    case /7?[1-4]\w{3}[35]$/.test(flag):
-    case /[16]$/.test(flag):
-      return "physics";
-    case /^E$/.test(flag):
-    case /5\w{4}$/.test(flag):
-      return "magic";
-    case /^(?:\d0)?3$/.test(flag):
-    case /6\w{4}$/.test(flag):
-      return "darkness";
-    default:
-      return "physics";
-  }
-}
-// 0x10000 = 真无敌
-// 0x4000 = 巨额伤害
-
-// Unknown:
-
-// 0x300
-
-// 0x600 = 似乎意味着存在护盾
-
-const kFlagInstantDeath = "36";
-
 // 占星的小宇宙（ID: 0x1647）治疗时，21/22 (ActionEffect) 行的伤害字段通常为 0，且 Flag 为 3D。
 // 真正的治疗数值会记录在紧随其后的 24 (DoTHoT) 行中，对应 StatusID 为 A9E。
 
 function processAbilityLine(splitLine: string[]) {
-  const flagIdx = 8;
-  let offset = 0;
+  let flagIdx = 8;
   let flags = splitLine[flagIdx] ?? "";
   let damage = splitLine[flagIdx + 1] ?? "";
+  let flagInt = parseHexRange(flags, 0, flags.length);
   for (let i = 0; i < 2; i++) {
-    if (
-      flags === "3E" ||
-      flags === "113" ||
-      flags === "213" ||
-      flags === "313" ||
-      flags === "A10" ||
-      flags === "E" ||
-      flags.endsWith("0E")
-    ) {
-      offset += 2;
-      flags = splitLine[flagIdx + offset] ?? flags;
-      damage = splitLine[flagIdx + offset + 1] ?? damage;
+    if (isShiftFlagInt(flagInt)) {
+      flagIdx += 2;
+      flags = splitLine[flagIdx] ?? flags;
+      damage = splitLine[flagIdx + 1] ?? damage;
+      const shifted = parseHexRange(flags, 0, flags.length);
+      if (shifted >= 0) flagInt = shifted;
     } else {
       break;
     }
   }
-  const fLen = flags.length;
-  const lowByte = fLen >= 2 ? flags.slice(fLen - 2) : fLen === 1 ? `0${flags}` : "00";
-  const isHeal = lowByte === "04";
-  const isAttack =
-    !isHeal &&
-    (lowByte === "03" ||
-      lowByte === "01" ||
-      lowByte === "05" ||
-      lowByte === "06" ||
-      lowByte === kFlagInstantDeath);
+  const lowByteNum = flagInt >= 0 ? flagInt & 0xff : 0;
+  const lowByte = lowByteNum.toString(16).toUpperCase().padStart(2, "0");
+  const isHeal = isHealFlagLowByte(lowByteNum);
+  const isAttack = !isHeal && isAttackFlagLowByte(lowByteNum);
   const amount = UnscrambleDamage(damage);
   return {
     amount,
@@ -170,18 +232,7 @@ function processAbilityLine(splitLine: string[]) {
 }
 
 function UnscrambleDamage(field?: string): number {
-  if (field === undefined) return 0;
-  const len = field.length;
-  if (len <= 4) return 0;
-  // Get the left two bytes as damage.
-  let damage = Number.parseInt(field.slice(0, len - 4), 16);
-  // Check for third byte == 0x40.
-  if (field[len - 4] === "4") {
-    // Wrap in the 4th byte as extra damage.  See notes above.
-    const rightDamage = Number.parseInt(field.slice(len - 2, len), 16);
-    damage = damage - rightDamage + (rightDamage << 16);
-  }
-  return damage;
+  return field === undefined ? 0 : unscrambleDamageRange(field, 0, field.length);
 }
 
 export {

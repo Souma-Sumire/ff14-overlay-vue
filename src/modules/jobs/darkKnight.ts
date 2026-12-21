@@ -37,6 +37,30 @@ export class DarkKnightTracker extends BaseTracker {
     this.stateVersion++;
   }
 
+  public override onMpUpdate(targetId: string, currentMp: number) {
+    if (!this.playerIds.has(targetId)) return;
+    if (Number.isFinite(currentMp) && currentMp >= 0 && this.mp[targetId] !== currentMp) {
+      this.mp[targetId] = currentMp;
+      this.stateVersion++;
+    }
+  }
+
+  public override onAbility(
+    sourceId: string,
+    _abilityId: number,
+    _timestamp: number,
+    currentMp?: number,
+  ) {
+    if (currentMp !== undefined) this.onMpUpdate(sourceId, currentMp);
+  }
+
+  public override onDeath(targetId: string) {
+    if (this.playerIds.has(targetId) && this.mp[targetId] !== 0) {
+      this.mp[targetId] = 0;
+      this.stateVersion++;
+    }
+  }
+
   public processLine(
     type: string,
     splitLine: string[],
@@ -48,38 +72,24 @@ export class DarkKnightTracker extends BaseTracker {
         {
           const sourceId = splitLine[logDefinitions.Ability.fields.sourceId]!;
           if (!this.playerIds.has(sourceId)) return;
-
           const currentMp = Number.parseInt(splitLine[logDefinitions.Ability.fields.currentMp]!);
-          if (!Number.isNaN(currentMp) && this.mp[sourceId] !== currentMp) {
-            this.mp[sourceId] = currentMp;
-            this.stateVersion++;
-          }
+          if (!Number.isNaN(currentMp)) this.onMpUpdate(sourceId, currentMp);
         }
         break;
 
       case "39": // NetworkUpdateHP
         {
           const sourceId = splitLine[logDefinitions.NetworkUpdateHP.fields.id]!;
-          if (this.playerIds.has(sourceId)) {
-            const sourceMp = Number.parseInt(
-              splitLine[logDefinitions.NetworkUpdateHP.fields.currentMp]!,
-            );
-            if (!Number.isNaN(sourceMp) && this.mp[sourceId] !== sourceMp) {
-              this.mp[sourceId] = sourceMp;
-              this.stateVersion++;
-            }
-          }
+          if (!this.playerIds.has(sourceId)) return;
+          const sourceMp = Number.parseInt(
+            splitLine[logDefinitions.NetworkUpdateHP.fields.currentMp]!,
+          );
+          if (!Number.isNaN(sourceMp)) this.onMpUpdate(sourceId, sourceMp);
         }
         break;
 
       case "25": // Death
-        {
-          const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId) && this.mp[targetId] !== 0) {
-            this.mp[targetId] = 0;
-            this.stateVersion++;
-          }
-        }
+        this.onDeath(splitLine[logDefinitions.WasDefeated.fields.targetId]!);
         break;
     }
   }

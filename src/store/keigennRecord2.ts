@@ -92,6 +92,28 @@ export function resetUserOptionsByKeys(
   }
 }
 
+export function buildActUrl(options: KeigennUserOptions, baseUrl?: string): string {
+  const base = baseUrl ?? `${window.location.origin}${window.location.pathname}#/keigennRecord2`;
+  const q = new URLSearchParams();
+  for (const key of USER_OPTION_KEYS) {
+    const val = options[key];
+    const def = DEFAULT_USER_OPTIONS[key];
+    if (typeof def === "boolean") {
+      if (val !== def) q.set(key, val ? "1" : "0");
+    } else if (Array.isArray(def)) {
+      if (Array.isArray(val) && val.length > 0) q.set(key, JSON.stringify(val));
+    } else if (typeof def === "object") {
+      if (val && typeof val === "object" && Object.keys(val).length > 0) {
+        q.set(key, JSON.stringify(val));
+      }
+    } else if (typeof val === "string" || typeof val === "number") {
+      if (val !== def) q.set(key, String(val));
+    }
+  }
+  const qs = q.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 const USER_OPTION_KEYS = Object.keys(DEFAULT_USER_OPTIONS) as (keyof KeigennUserOptions)[];
 
 function parseJsonIfString(v: unknown): unknown {

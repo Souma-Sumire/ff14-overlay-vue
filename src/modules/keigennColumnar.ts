@@ -1,5 +1,18 @@
 import type { ColumnarEncounterData } from "@/types/keigennRecord2";
 import type { DamageEffect, DamageType } from "@/utils/flags";
+import {
+  FLAG_EFFECT_BLOCKED,
+  FLAG_EFFECT_DAMAGE_DONE,
+  FLAG_EFFECT_DODGE,
+  FLAG_EFFECT_HEAL,
+  FLAG_EFFECT_INSTANT_DEATH,
+  FLAG_EFFECT_PARRIED,
+  FLAG_TYPE_DARKNESS,
+  FLAG_TYPE_DOT,
+  FLAG_TYPE_HEAL,
+  FLAG_TYPE_MAGIC,
+  FLAG_TYPE_PHYSICS,
+} from "@/utils/flags";
 
 export const EFFECT_CODE_TO_VALUE: readonly (DamageEffect | "death")[] = [
   "damage done",
@@ -20,19 +33,19 @@ export const TYPE_CODE_TO_VALUE: readonly (DamageType | "death")[] = [
   "death",
 ];
 
-export const EFFECT_DAMAGE_DONE = 0;
-export const EFFECT_DODGE = 1;
-export const EFFECT_BLOCKED = 2;
-export const EFFECT_PARRIED = 3;
-export const EFFECT_INSTANT_DEATH = 4;
-export const EFFECT_HEAL = 5;
+export const EFFECT_DAMAGE_DONE = FLAG_EFFECT_DAMAGE_DONE;
+export const EFFECT_DODGE = FLAG_EFFECT_DODGE;
+export const EFFECT_BLOCKED = FLAG_EFFECT_BLOCKED;
+export const EFFECT_PARRIED = FLAG_EFFECT_PARRIED;
+export const EFFECT_INSTANT_DEATH = FLAG_EFFECT_INSTANT_DEATH;
+export const EFFECT_HEAL = FLAG_EFFECT_HEAL;
 export const EFFECT_DEATH = 6;
 
-export const TYPE_PHYSICS = 0;
-export const TYPE_MAGIC = 1;
-export const TYPE_DARKNESS = 2;
-export const TYPE_DOT = 3;
-export const TYPE_HEAL = 4;
+export const TYPE_PHYSICS = FLAG_TYPE_PHYSICS;
+export const TYPE_MAGIC = FLAG_TYPE_MAGIC;
+export const TYPE_DARKNESS = FLAG_TYPE_DARKNESS;
+export const TYPE_DOT = FLAG_TYPE_DOT;
+export const TYPE_HEAL = FLAG_TYPE_HEAL;
 export const TYPE_DEATH = 5;
 
 export const ROW_FLAG_PVP = 1;
@@ -110,7 +123,7 @@ function growInt32(arr: Int32Array, nextCap: number): Int32Array {
   return next;
 }
 
-function growUint32(arr: Uint32Array, nextCap: number): Uint32Array {
+function growUint32(arr: Uint32Array | Uint16Array, nextCap: number): Uint32Array {
   const next = new Uint32Array(nextCap);
   next.set(arr);
   return next;
@@ -177,10 +190,10 @@ export class ColumnarTableBuilder {
       syncedHps,
       reductions: new Float32Array(this.cap),
       actorIdxs: new Uint16Array(this.cap),
-      actionStrIdxs: new Uint16Array(this.cap),
-      actionCNStrIdxs: new Uint16Array(this.cap),
-      sourceStrIdxs: new Uint16Array(this.cap),
-      idStrIdxs: new Uint16Array(this.cap),
+      actionStrIdxs: new Uint32Array(this.cap),
+      actionCNStrIdxs: new Uint32Array(this.cap),
+      sourceStrIdxs: new Uint32Array(this.cap),
+      idStrIdxs: new Uint32Array(this.cap),
       metaPacked: new Uint32Array(this.cap),
       keigennOffsets: new Uint32Array(this.cap),
       keigennCounts: new Uint8Array(this.cap),
@@ -193,6 +206,7 @@ export class ColumnarTableBuilder {
       nonHealCount: 0,
       deathIndices: new Int32Array(this.deathCap),
       deathCount: 0,
+      dotCount: 0,
       nonHealActionStrIdxs: [],
       nonHealActionCNStrIdxs: [],
       allActionStrIdxs: [],
@@ -242,10 +256,10 @@ export class ColumnarTableBuilder {
     d.syncedHps = nextSynced;
     d.reductions = growFloat32(d.reductions, nextCap);
     d.actorIdxs = growUint16(d.actorIdxs, nextCap);
-    d.actionStrIdxs = growUint16(d.actionStrIdxs, nextCap);
-    d.actionCNStrIdxs = growUint16(d.actionCNStrIdxs, nextCap);
-    d.sourceStrIdxs = growUint16(d.sourceStrIdxs, nextCap);
-    d.idStrIdxs = growUint16(d.idStrIdxs, nextCap);
+    d.actionStrIdxs = growUint32(d.actionStrIdxs, nextCap);
+    d.actionCNStrIdxs = growUint32(d.actionCNStrIdxs, nextCap);
+    d.sourceStrIdxs = growUint32(d.sourceStrIdxs, nextCap);
+    d.idStrIdxs = growUint32(d.idStrIdxs, nextCap);
     d.metaPacked = growUint32(d.metaPacked, nextCap);
     d.keigennOffsets = growUint32(d.keigennOffsets, nextCap);
     d.keigennCounts = growUint8(d.keigennCounts, nextCap);
@@ -328,6 +342,9 @@ export class ColumnarTableBuilder {
     const flags = unpackRowFlags(metaPacked);
     const isHeal = (flags & ROW_FLAG_HEAL) !== 0;
     const isDeath = (flags & ROW_FLAG_DEATH) !== 0;
+    if ((flags & ROW_FLAG_DOT) !== 0) {
+      d.dotCount = (d.dotCount ?? 0) + 1;
+    }
 
     if (!this.seenAllAction.has(actionStrIdx)) {
       this.seenAllAction.add(actionStrIdx);
@@ -416,6 +433,7 @@ export class ColumnarTableBuilder {
       nonHealCount: d.nonHealCount,
       deathIndices: d.deathIndices.slice(0, d.deathCount),
       deathCount: d.deathCount,
+      dotCount: d.dotCount,
       nonHealActionStrIdxs: d.nonHealActionStrIdxs.slice(),
       nonHealActionCNStrIdxs: d.nonHealActionCNStrIdxs.slice(),
       allActionStrIdxs: d.allActionStrIdxs.slice(),
@@ -468,6 +486,7 @@ export function trimColumnarData(d: ColumnarEncounterData): ColumnarEncounterDat
     nonHealCount: d.nonHealCount,
     deathIndices: d.deathIndices.slice(0, d.deathCount),
     deathCount: d.deathCount,
+    dotCount: d.dotCount,
     nonHealActionStrIdxs: d.nonHealActionStrIdxs,
     nonHealActionCNStrIdxs: d.nonHealActionCNStrIdxs,
     allActionStrIdxs: d.allActionStrIdxs,

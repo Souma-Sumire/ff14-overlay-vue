@@ -44,7 +44,7 @@ const SKILL_SCOPE_META: { scope: Scope; labelKey: string }[] = [
   { scope: "self", labelKey: "keigennRecord.scope.self" },
 ];
 
-const { t } = useLang();
+const { t, locale } = useLang();
 const store = useKeigennRecord2Store();
 
 function clampColCount(val: number, fallback: number, min: number, max: number): number {
@@ -82,7 +82,7 @@ function getJobSortIndex(jobEnum: number, indexMap: Map<number, number>): number
 }
 
 function getSimpleJobName(jobEnum: number): string {
-  return Util.jobToFullName(Util.jobEnumToJob(jobEnum))?.simple1 ?? "";
+  return Util.jobToFullName(Util.jobEnumToJob(jobEnum), locale.value)?.simple1 ?? "";
 }
 
 function handleJobImgError(e: Event) {

@@ -65,6 +65,51 @@ export class WhiteMageTracker extends BaseTracker {
     this.stateVersion++;
   }
 
+  public override onTick(timestamp: number) {
+    if (Number.isFinite(timestamp) && timestamp > 0) this.updateLilies(timestamp);
+  }
+
+  public override onCombat(inCombat: boolean, timestamp: number) {
+    const validTs = Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+    if (validTs !== null) this.updateLilies(validTs);
+    for (const id of this.playerIds) {
+      if (inCombat) {
+        if (!this.inCombat[id]) {
+          this.inCombat[id] = true;
+          if (validTs !== null) this.lastGenTime[id] = validTs;
+        }
+      } else if (this.inCombat[id]) {
+        this.inCombat[id] = false;
+        delete this.lastGenTime[id];
+      }
+    }
+  }
+
+  public override onAbility(sourceId: string, abilityId: number, timestamp: number) {
+    if (!this.playerIds.has(sourceId)) return;
+    const validTs = Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+    if (validTs !== null) this.updateLilies(validTs);
+    if (!this.inCombat[sourceId]) {
+      this.inCombat[sourceId] = true;
+      if (validTs !== null) this.lastGenTime[sourceId] = validTs;
+    }
+    if (
+      abilityId === WHM_ACTION_IDS.AFFLATUS_SOLACE ||
+      abilityId === WHM_ACTION_IDS.AFFLATUS_RAPTURE
+    ) {
+      this.consumeLily(sourceId);
+    }
+  }
+
+  public override onDeath(targetId: string) {
+    if (this.playerIds.has(targetId)) {
+      this.lilies[targetId] = 0;
+      this.inCombat[targetId] = false;
+      delete this.lastGenTime[targetId];
+      this.stateVersion++;
+    }
+  }
+
   public processLine(
     type: string,
     splitLine: string[],
@@ -87,18 +132,7 @@ export class WhiteMageTracker extends BaseTracker {
           const isCombat =
             splitLine[logDefinitions.InCombat.fields.inACTCombat] === "1" ||
             splitLine[logDefinitions.InCombat.fields.inGameCombat] === "1";
-
-          for (const id of this.playerIds) {
-            if (isCombat) {
-              if (!this.inCombat[id]) {
-                this.inCombat[id] = true;
-                if (timestamp !== null) this.lastGenTime[id] = timestamp;
-              }
-            } else if (this.inCombat[id]) {
-              this.inCombat[id] = false;
-              delete this.lastGenTime[id];
-            }
-          }
+          this.onCombat(isCombat, timestamp ?? 0);
         }
         break;
 
@@ -107,29 +141,13 @@ export class WhiteMageTracker extends BaseTracker {
         {
           const sourceId = splitLine[logDefinitions.Ability.fields.sourceId]!;
           if (!this.playerIds.has(sourceId)) return;
-
-          if (!this.inCombat[sourceId]) {
-            this.inCombat[sourceId] = true;
-            if (timestamp !== null) this.lastGenTime[sourceId] = timestamp;
-          }
-
           const id = Number.parseInt(splitLine[logDefinitions.Ability.fields.id]!, 16);
-          if (id === WHM_ACTION_IDS.AFFLATUS_SOLACE || id === WHM_ACTION_IDS.AFFLATUS_RAPTURE) {
-            this.consumeLily(sourceId);
-          }
+          this.onAbility(sourceId, id, timestamp ?? 0);
         }
         break;
 
       case "25": // Death
-        {
-          const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId)) {
-            this.lilies[targetId] = 0;
-            this.inCombat[targetId] = false;
-            delete this.lastGenTime[targetId];
-            this.stateVersion++;
-          }
-        }
+        this.onDeath(splitLine[logDefinitions.WasDefeated.fields.targetId]!);
         break;
     }
   }

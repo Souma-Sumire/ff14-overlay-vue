@@ -52,14 +52,35 @@ export class SageTracker extends BaseTracker {
     this.stateVersion++;
   }
 
+  public override onAbility(sourceId: string, abilityId: number, timestamp: number) {
+    if (!this.playerIds.has(sourceId) || Number.isNaN(timestamp)) return;
+    this.updateStacks(sourceId, timestamp);
+    if (
+      abilityId === SGE_ACTION_IDS.DRUOCHOLE ||
+      abilityId === SGE_ACTION_IDS.KERACHOLE ||
+      abilityId === SGE_ACTION_IDS.IXOCHOLE ||
+      abilityId === SGE_ACTION_IDS.TAUROCHOLE
+    ) {
+      this.consumeStack(sourceId);
+    } else if (abilityId === SGE_ACTION_IDS.RHIZOMATA) {
+      this.addStack(sourceId);
+    }
+  }
+
+  public override onDeath(targetId: string) {
+    if (this.playerIds.has(targetId)) {
+      this.stacks[targetId] = 0;
+      delete this.lastGenTime[targetId];
+      this.stateVersion++;
+    }
+  }
+
   public processLine(
     type: string,
     splitLine: string[],
     _cooldownTracker?: Record<string, Record<number, number[]>>,
     parsedTimestamp?: number,
   ) {
-    // 并不是每一行都有时间戳或者我们关注的来源
-    // 我们主要在 Ability 的时候更新，因为资源读取通常也在 Ability 发生时
     if (type !== "21" && type !== "22" && type !== "25") return;
 
     switch (type) {
@@ -67,41 +88,17 @@ export class SageTracker extends BaseTracker {
       case "22":
         {
           const sourceId = splitLine[logDefinitions.Ability.fields.sourceId]!;
-          if (!this.playerIds.has(sourceId)) return; // 只跟踪对应的贤者玩家
-
+          if (!this.playerIds.has(sourceId)) return;
           const timestamp =
             parsedTimestamp !== undefined ? parsedTimestamp : parseActTimestampMs(splitLine[1]);
           if (Number.isNaN(timestamp)) return;
-
-          this.updateStacks(sourceId, timestamp);
-
           const id = Number.parseInt(splitLine[logDefinitions.Ability.fields.id]!, 16);
-
-          // 消耗蛇胆
-          if (
-            id === SGE_ACTION_IDS.DRUOCHOLE ||
-            id === SGE_ACTION_IDS.KERACHOLE ||
-            id === SGE_ACTION_IDS.IXOCHOLE ||
-            id === SGE_ACTION_IDS.TAUROCHOLE
-          ) {
-            this.consumeStack(sourceId);
-          }
-          // 获得一个蛇胆
-          else if (id === SGE_ACTION_IDS.RHIZOMATA) {
-            this.addStack(sourceId);
-          }
+          this.onAbility(sourceId, id, timestamp);
         }
         break;
 
       case "25": // Death
-        {
-          const targetId = splitLine[logDefinitions.WasDefeated.fields.targetId]!;
-          if (this.playerIds.has(targetId)) {
-            this.stacks[targetId] = 0;
-            delete this.lastGenTime[targetId];
-            this.stateVersion++;
-          }
-        }
+        this.onDeath(splitLine[logDefinitions.WasDefeated.fields.targetId]!);
         break;
     }
   }

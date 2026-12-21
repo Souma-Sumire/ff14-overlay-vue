@@ -1,27 +1,33 @@
-import type {
-  Encounter,
-  EncounterSkillHistory,
-  PerformanceType,
-  SkillResourceSnapshot,
-  SkillRosterPlayer,
-} from "@/types/keigennRecord2";
+import type { Encounter, EncounterSkillHistory, SkillRosterPlayer } from "@/types/keigennRecord2";
 import type { CLang, Lang } from "@/types/lang";
 import type { Player } from "@/types/partyPlayer";
 import actionChineseRaw from "@/resources/generated/actionChinese.json";
-import { keigenns } from "@/resources/keigenn";
-import { statusData } from "@/resources/logic/status";
 import { ZoneInfo } from "@/resources/zoneInfo";
 import { compareSame, getCompareSameSourceIds } from "@/utils/compareSaveAction";
+import {
+  decodeFlagsPacked,
+  isAttackFlagLowByte,
+  isHealFlagLowByte,
+  isShiftFlagInt,
+  parseHexRange,
+  unscrambleDamageRange,
+} from "@/utils/flags";
+import {
+  keigennById,
+  trackedKeigennEffectIds,
+  universalVulnerableEnemyById,
+  universalVulnerableFriendlyById,
+} from "@/utils/keigenn";
 import { formatTimeMs } from "@/utils/time";
 import ContentType from "../../cactbot/resources/content_type";
+import { JOB_RESOURCE_TRACKER_EFFECT_IDS, JobResourceManager } from "./jobResourceTracker";
 import {
   ColumnarTableBuilder,
   EFFECT_BLOCKED,
   EFFECT_DAMAGE_DONE,
   EFFECT_DEATH,
-  EFFECT_DODGE,
-  EFFECT_HEAL,
   EFFECT_INSTANT_DEATH,
+  EFFECT_HEAL,
   EFFECT_PARRIED,
   isAutoAttackName,
   packRowMeta,
@@ -48,8 +54,6 @@ export interface TrackedSkillMeta {
 }
 
 export interface EngineOptions {
-  parseAA: boolean;
-  parseDoT: boolean;
   actionCN: boolean;
   lang: Lang;
 }
@@ -72,16 +76,6 @@ export interface EnginePersistentState {
   partyEventParty: EnginePlayerSP[];
   rsvData: Record<number, string>;
   zoneName: string;
-}
-
-interface KeigennStaticEntry {
-  id: number;
-  type: "multiplier" | "absorbed";
-  isFriendly: boolean;
-  canStack: boolean;
-  perfPhysics: number;
-  perfMagic: number;
-  perfDarkness: number;
 }
 
 interface ActiveStatusEntry {
@@ -110,7 +104,7 @@ interface ActiveEncounterState {
   skillHistory: EncounterSkillHistory;
   abilityCache: Map<
     number,
-    { actionIdx: number; actionCNIdx: number; idStrIdx: number; isAA: boolean; filterAA: boolean }
+    { actionIdx: number; actionCNIdx: number; idStrIdx: number; isAA: boolean }
   >;
   sourceStrCache: Map<number, number>;
   effectStrCache: Map<number, number>;
@@ -126,80 +120,10 @@ interface PendingSeqRow {
 const PENDING_SEQ_ROWS_MAX = 256;
 
 const rawActionChinese = actionChineseRaw as unknown as Record<string, string>;
-
-const keigennStaticMap = new Map<number, KeigennStaticEntry>();
-const trackedEffectIdSet = new Set<number>();
-const vulnFriendlyIdSet = new Set<number>();
-const vulnEnemyIdSet = new Set<number>();
-
-for (let i = 0; i < keigenns.length; i++) {
-  const k = keigenns[i]!;
-  const perf: PerformanceType = k.performance;
-  keigennStaticMap.set(k.id, {
-    id: k.id,
-    type: k.type,
-    isFriendly: k.isFriendly,
-    canStack: Boolean(k.canStack),
-    perfPhysics: perf.physics,
-    perfMagic: perf.magic,
-    perfDarkness: perf.darkness,
-  });
-  trackedEffectIdSet.add(k.id);
+const trackedEffectIdSet = new Set<number>(trackedKeigennEffectIds);
+for (const id of JOB_RESOURCE_TRACKER_EFFECT_IDS) {
+  trackedEffectIdSet.add(id);
 }
-
-{
-  const regFriendly =
-    /(?:耐性|防御力)(?:大幅)?(?:降低|提升|低下|下降)|受伤(?:加重|减轻)|体力(?:增加|衰减|减少)|伤害屏障/;
-  const regEnemy = /(?:精神|力量|灵巧|智力){1,2}(?:大幅)?降低/;
-  for (const key in statusData) {
-    const tuple = statusData[key as unknown as number];
-    if (!tuple) continue;
-    const name = tuple[0];
-    const id = Number(key);
-    if (regFriendly.test(name)) {
-      vulnFriendlyIdSet.add(id);
-      trackedEffectIdSet.add(id);
-    }
-    if (regEnemy.test(name)) {
-      vulnEnemyIdSet.add(id);
-      trackedEffectIdSet.add(id);
-    }
-  }
-}
-
-// 绘灵法师涂层/油性涂层与学者秘策状态 ID
-const PCT_STATUS_COAT = 3686;
-const PCT_STATUS_GRASSA = 3687;
-const SCH_STATUS_RECITATION = 1896;
-trackedEffectIdSet.add(PCT_STATUS_COAT);
-trackedEffectIdSet.add(PCT_STATUS_GRASSA);
-trackedEffectIdSet.add(SCH_STATUS_RECITATION);
-
-// 职业量谱相关技能 ID
-const PLD_ATTACK = 7;
-const PLD_SHELLTRON = 3542;
-const PLD_HOLY_SHELLTRON = 25746;
-const PLD_INTERVENTION = 7382;
-const PLD_COVER = 27;
-
-const SGE_DRUOCHOLE = 24296;
-const SGE_KERACHOLE = 24298;
-const SGE_IXOCHOLE = 24299;
-const SGE_TAUROCHOLE = 24303;
-const SGE_RHIZOMATA = 24309;
-
-const SCH_AETHERFLOW = 166;
-const SCH_DISSIPATION = 3587;
-const SCH_ENERGY_DRAIN = 167;
-const SCH_INDOM = 3583;
-const SCH_SOIL = 188;
-const SCH_EXCOG = 7434;
-const SCH_RECITATION = 16542;
-
-const WHM_SOLACE = 16531;
-const WHM_RAPTURE = 16534;
-
-const PCT_TEMPERA_COAT = 34685;
 
 // 纯偏移解析工具（零字符串切片、零正则）
 const fStart = new Int32Array(64);
@@ -254,21 +178,6 @@ function scanLineFieldsFrom(
   return count;
 }
 
-export function parseHexRange(text: string, s: number, e: number): number {
-  if (s >= e) return -1;
-  let val = 0;
-  for (let i = s; i < e; i++) {
-    const c = text.charCodeAt(i);
-    let d: number;
-    if (c >= 48 && c <= 57) d = c - 48;
-    else if (c >= 65 && c <= 70) d = c - 55;
-    else if (c >= 97 && c <= 102) d = c - 87;
-    else return -1;
-    val = val * 16 + d;
-  }
-  return val;
-}
-
 export function parseDecRange(text: string, s: number, e: number): number {
   if (s >= e) return -1;
   let val = 0;
@@ -302,71 +211,6 @@ function parseFloatMsRange(text: string, s: number, e: number): number {
     }
   }
   return intPart * 1000 + (fracPart * 1000) / fracDiv;
-}
-
-export function unscrambleDamageRange(text: string, s: number, e: number): number {
-  const len = e - s;
-  if (len <= 4) return 0;
-  const highEnd = e - 4;
-  let damage = parseHexRange(text, s, highEnd);
-  if (damage < 0) return 0;
-  if (text.charCodeAt(highEnd) === 52) {
-    // third byte == 0x40
-    const rightDamage = parseHexRange(text, e - 2, e);
-    if (rightDamage >= 0) {
-      damage = damage - rightDamage + (rightDamage << 16);
-    }
-  }
-  return damage;
-}
-
-export function decodeFlagsPacked(flag: number): number {
-  let effectCode: number;
-  const lowByte = flag & 0xff;
-  const lowNib = flag & 0xf;
-  if (lowByte === 0x33) {
-    effectCode = EFFECT_INSTANT_DEATH;
-  } else if (lowNib === 1) {
-    effectCode = EFFECT_DODGE;
-  } else if (lowNib === 3) {
-    effectCode = EFFECT_DAMAGE_DONE;
-  } else if (lowNib === 4) {
-    effectCode = EFFECT_HEAL;
-  } else if (lowNib === 5) {
-    effectCode = EFFECT_BLOCKED;
-  } else if (lowNib === 6) {
-    effectCode = EFFECT_PARRIED;
-  } else {
-    effectCode = EFFECT_DAMAGE_DONE;
-  }
-
-  if (effectCode === EFFECT_HEAL) {
-    return (TYPE_HEAL << 4) | EFFECT_HEAL;
-  }
-
-  const nib4 = (flag >>> 16) & 0xf;
-  let typeCode = TYPE_PHYSICS;
-  if (
-    (flag >= 0x10000 && nib4 >= 1 && nib4 <= 4 && (lowNib === 3 || lowNib === 5)) ||
-    lowNib === 1 ||
-    lowNib === 6
-  ) {
-    typeCode = TYPE_PHYSICS;
-  } else if (flag === 0xe || (flag >= 0x50000 && nib4 === 5)) {
-    typeCode = TYPE_MAGIC;
-  } else if (
-    flag === 0x3 ||
-    (flag >= 0x103 && flag <= 0x903 && lowByte === 0x03 && ((flag >>> 8) & 0xf) <= 9) ||
-    (flag >= 0x60000 && nib4 === 6)
-  ) {
-    typeCode = TYPE_DARKNESS;
-  }
-  return (typeCode << 4) | effectCode;
-}
-
-export function decodeFlagsInt(flag: number): { effectCode: number; typeCode: number } {
-  const packed = decodeFlagsPacked(flag);
-  return { effectCode: packed & 0xf, typeCode: (packed >>> 4) & 0xf };
 }
 
 function matchHandledTypeCode(text: string, pos: number, lineEnd: number): number {
@@ -488,27 +332,8 @@ export class KeigennLogEngine {
   // 跨场次冷却携带缓存（每技能最多留最近 3 次）
   private carryCooldowns = new Map<number, Map<number, number[]>>();
 
-  // 内联 6 职业量谱追踪器（纯整数键）
-  private trackedPld = new Set<number>();
-  private trackedDrk = new Set<number>();
-  private trackedWhm = new Set<number>();
-  private trackedSch = new Set<number>();
-  private trackedSge = new Set<number>();
-  private trackedPct = new Set<number>();
-
-  private pldGauge = new Map<number, number>();
-  private drkMp = new Map<number, number>();
-  private sgeStacks = new Map<number, number>();
-  private sgeLastGen = new Map<number, number>();
-  private schStacks = new Map<number, number>();
-  private schRecitation = new Map<number, boolean>();
-  private schLastRecUsed = new Map<number, number>();
-  private whmLilies = new Map<number, number>();
-  private whmInCombat = new Map<number, boolean>();
-  private whmLastGen = new Map<number, number>();
-  private pctShields = new Map<number, { type: 0 | 1; expiresAt: number }>();
-  private pctPending = new Map<number, number>();
-  private resVersion = 0;
+  // 6 职业量谱追踪器（统一复用 JobResourceManager，零 split 直达）
+  private resourceManager = new JobResourceManager();
   private lastCapturedResVersion = -1;
 
   // 场次列表（索引 0 为最新场次）
@@ -886,30 +711,23 @@ export class KeigennLogEngine {
   }
 
   private clearResourceTrackers() {
-    this.trackedPld.clear();
-    this.trackedDrk.clear();
-    this.trackedWhm.clear();
-    this.trackedSch.clear();
-    this.trackedSge.clear();
-    this.trackedPct.clear();
-    this.resetResourceStates();
+    this.resourceManager.clear();
   }
 
   private resetResourceStates() {
-    this.pldGauge.clear();
-    this.drkMp.clear();
-    this.sgeStacks.clear();
-    this.sgeLastGen.clear();
-    this.schStacks.clear();
-    this.schRecitation.clear();
-    this.schLastRecUsed.clear();
-    this.whmLilies.clear();
-    this.whmInCombat.clear();
-    this.whmLastGen.clear();
-    this.pctShields.clear();
-    this.pctPending.clear();
-    this.resVersion++;
+    this.resourceManager.reset();
   }
+
+  private handleCooldownReduce = (ownerId: string, skillId: number, reduceMs: number) => {
+    const ownerNum = parseHexRange(ownerId, 0, ownerId.length);
+    if (ownerNum >= 0) {
+      const hist = this.carryCooldowns.get(ownerNum)?.get(skillId);
+      if (hist && hist.length > 0) {
+        hist[hist.length - 1] = hist[hist.length - 1]! - reduceMs;
+      }
+    }
+    this.encounters[0]?.skillHistory.cooldownEvents.push([ownerId, skillId, reduceMs, 1]);
+  };
 
   private invalidateJobCache() {
     this.jobDupCache.clear();
@@ -941,47 +759,23 @@ export class KeigennLogEngine {
     }
 
     // 同步 6 职业追踪器成员集合
-    this.trackedPld.clear();
-    this.trackedDrk.clear();
-    this.trackedWhm.clear();
-    this.trackedSch.clear();
-    this.trackedSge.clear();
-    this.trackedPct.clear();
-    const registerJob = (job: number, idNum: number) => {
-      if (job === 19) this.trackedPld.add(idNum);
-      else if (job === 32) this.trackedDrk.add(idNum);
-      else if (job === 24) this.trackedWhm.add(idNum);
-      else if (job === 28) this.trackedSch.add(idNum);
-      else if (job === 40) this.trackedSge.add(idNum);
-      else if (job === 42) this.trackedPct.add(idNum);
-    };
+    const partyByJob = new Map<number, string[]>();
     for (const idNum of this.partyIdNumSet) {
       const ev = this.partyEventByIdNum.get(idNum);
       const ent = this.entitiesByIdNum.get(idNum);
       const useEnt = (ent?.timestamp ?? 0) > (ev?.timestamp ?? 0);
       const job = useEnt ? (ent?.job ?? ev?.job ?? 0) : (ev?.job ?? ent?.job ?? 0);
-      if (job > 0) registerJob(job, idNum);
-    }
-
-    // 清理已离队或已切职业成员的残留量谱状态，避免切回或重连时读到脏值
-    const prune = (map: Map<number, unknown>, active: Set<number>) => {
-      for (const idNum of map.keys()) {
-        if (!active.has(idNum)) map.delete(idNum);
+      if (job > 0) {
+        const idStr = this.partyIdStrByNum.get(idNum) ?? idNum.toString(16).toUpperCase();
+        let list = partyByJob.get(job);
+        if (!list) {
+          list = [];
+          partyByJob.set(job, list);
+        }
+        list.push(idStr);
       }
-    };
-    prune(this.pldGauge, this.trackedPld);
-    prune(this.drkMp, this.trackedDrk);
-    prune(this.whmLilies, this.trackedWhm);
-    prune(this.whmInCombat, this.trackedWhm);
-    prune(this.whmLastGen, this.trackedWhm);
-    prune(this.schStacks, this.trackedSch);
-    prune(this.schRecitation, this.trackedSch);
-    prune(this.schLastRecUsed, this.trackedSch);
-    prune(this.sgeStacks, this.trackedSge);
-    prune(this.sgeLastGen, this.trackedSge);
-    prune(this.pctShields, this.trackedPct);
-    prune(this.pctPending, this.trackedPct);
-    this.resVersion++;
+    }
+    this.resourceManager.updateParty(partyByJob);
   }
 
   private resolveActorMeta(idNum: number): {
@@ -1060,109 +854,6 @@ export class KeigennLogEngine {
     return enc.builder.internString(text.slice(s, e) || "???");
   }
 
-  private checkPctPending(now: number) {
-    if (this.pctPending.size === 0) return;
-    for (const [idNum, lostAt] of this.pctPending) {
-      if (now - lostAt >= 300) {
-        this.recordPctReduce(idNum, 60000);
-        this.pctPending.delete(idNum);
-      }
-    }
-  }
-
-  private recordPctReduce(ownerNum: number, reduceMs: number) {
-    const bySkill = this.carryCooldowns.get(ownerNum);
-    const hist = bySkill?.get(PCT_TEMPERA_COAT);
-    if (!hist || hist.length === 0) return;
-    hist[hist.length - 1] = hist[hist.length - 1]! - reduceMs;
-    const ownerId = this.partyIdStrByNum.get(ownerNum) ?? ownerNum.toString(16).toUpperCase();
-    this.encounters[0]?.skillHistory.cooldownEvents.push([ownerId, PCT_TEMPERA_COAT, reduceMs, 1]);
-  }
-
-  private updateWhmLilies(now: number) {
-    if (this.trackedWhm.size === 0) return;
-    for (const idNum of this.trackedWhm) {
-      if (!this.whmInCombat.get(idNum)) continue;
-      const last = this.whmLastGen.get(idNum);
-      if (!last) {
-        this.whmLastGen.set(idNum, now);
-        continue;
-      }
-      const gens = Math.floor((now - last) / 20000);
-      if (gens <= 0) continue;
-      const cur = this.whmLilies.get(idNum) ?? 3;
-      const next = cur + gens > 3 ? 3 : cur + gens;
-      if (next !== cur) {
-        this.whmLilies.set(idNum, next);
-        this.resVersion++;
-      }
-      this.whmLastGen.set(idNum, last + gens * 20000);
-    }
-  }
-
-  private updateSgeStacks(idNum: number, now: number) {
-    const last = this.sgeLastGen.get(idNum);
-    if (!last) {
-      this.sgeLastGen.set(idNum, now);
-      if (!this.sgeStacks.has(idNum)) this.sgeStacks.set(idNum, 3);
-      return;
-    }
-    const gens = Math.floor((now - last) / 20000);
-    if (gens > 0) {
-      const cur = this.sgeStacks.get(idNum) ?? 0;
-      const next = cur + gens > 3 ? 3 : cur + gens;
-      if (next !== cur) {
-        this.sgeStacks.set(idNum, next);
-        this.resVersion++;
-      }
-      this.sgeLastGen.set(idNum, last + gens * 20000);
-    }
-  }
-
-  private captureResourceSnapshot(): SkillResourceSnapshot {
-    let resources: Record<number, Record<string, number>> | undefined;
-    let schRecitation: Record<string, boolean> | undefined;
-    let schLastRecitationUsed: Record<string, number> | undefined;
-
-    const writeJob = (job: number, ids: Set<number>, map: Map<number, number>, def: number) => {
-      if (ids.size === 0) return;
-      if (!resources) resources = {};
-      const rec: Record<string, number> = {};
-      for (const idNum of ids) {
-        const idStr = this.partyIdStrByNum.get(idNum) ?? idNum.toString(16).toUpperCase();
-        rec[idStr] = map.get(idNum) ?? def;
-      }
-      resources[job] = rec;
-    };
-
-    writeJob(19, this.trackedPld, this.pldGauge, 100);
-    writeJob(32, this.trackedDrk, this.drkMp, 10000);
-    writeJob(24, this.trackedWhm, this.whmLilies, 3);
-    writeJob(40, this.trackedSge, this.sgeStacks, 3);
-    writeJob(28, this.trackedSch, this.schStacks, 0);
-
-    if (this.trackedSch.size > 0) {
-      for (const idNum of this.trackedSch) {
-        const idStr = this.partyIdStrByNum.get(idNum) ?? idNum.toString(16).toUpperCase();
-        if (this.schRecitation.get(idNum)) {
-          if (!schRecitation) schRecitation = {};
-          schRecitation[idStr] = true;
-        }
-        const lastRec = this.schLastRecUsed.get(idNum);
-        if (lastRec) {
-          if (!schLastRecitationUsed) schLastRecitationUsed = {};
-          schLastRecitationUsed[idStr] = lastRec;
-        }
-      }
-    }
-
-    return {
-      ...(resources ? { resources } : {}),
-      ...(schRecitation ? { schRecitation } : {}),
-      ...(schLastRecitationUsed ? { schLastRecitationUsed } : {}),
-    };
-  }
-
   private syncRowSkillCtx(enc: ActiveEncounterState): void {
     const sh = enc.skillHistory;
     if (this.currentRosterIdx === -1) {
@@ -1197,9 +888,10 @@ export class KeigennLogEngine {
       }
     }
 
-    if (this.resVersion !== this.lastCapturedResVersion || sh.resourceSnapshots.length === 0) {
-      sh.resourceSnapshots.push(this.captureResourceSnapshot());
-      this.lastCapturedResVersion = this.resVersion;
+    const resVer = this.resourceManager.getStateVersion();
+    if (resVer !== this.lastCapturedResVersion || sh.resourceSnapshots.length === 0) {
+      sh.resourceSnapshots.push(this.resourceManager.captureSnapshot());
+      this.lastCapturedResVersion = resVer;
     }
   }
 
@@ -1279,9 +971,9 @@ export class KeigennLogEngine {
     // 37 EffectResult
     if (typeCode === 37) {
       const n = scanLineFields(text, lineStart, lineEnd, 9);
-      if (this.pctPending.size > 0 && n > 1) {
+      if (this.resourceManager.hasPendingTimeCheck() && n > 1) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (n <= 5 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
@@ -1310,9 +1002,9 @@ export class KeigennLogEngine {
     // 38 StatusEffect (Shield & HP)
     if (typeCode === 38) {
       const n = scanLineFields(text, lineStart, lineEnd, 9);
-      if (this.pctPending.size > 0 && n > 1) {
+      if (this.resourceManager.hasPendingTimeCheck() && n > 1) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (n <= 9 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
@@ -1328,21 +1020,22 @@ export class KeigennLogEngine {
 
     // 39 NetworkUpdateHP
     if (typeCode === 39) {
-      const hasDrk = this.trackedDrk.size > 0;
-      if (this.combatTimeStamp === 0 && !hasDrk && this.pctPending.size === 0) return;
+      const hasHpTracker = this.resourceManager.hasHpTrackers();
+      const hasPending = this.resourceManager.hasPendingTimeCheck();
+      if (this.combatTimeStamp === 0 && !hasHpTracker && !hasPending) return;
       const n = scanLineFields(text, lineStart, lineEnd, 6);
-      if (this.pctPending.size > 0 && n > 1) {
+      if (hasPending && n > 1) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (n <= 4 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       if (targetIdNum < 0) return;
-      if (hasDrk && n > 6 && this.trackedDrk.has(targetIdNum)) {
-        const mp = parseDecRange(text, fStart[6]!, fEnd[6]!);
-        if (mp >= 0 && this.drkMp.get(targetIdNum) !== mp) {
-          this.drkMp.set(targetIdNum, mp);
-          this.resVersion++;
+      if (hasHpTracker && n > 6) {
+        const targetIdStr = this.partyIdStrByNum.get(targetIdNum);
+        if (targetIdStr && this.resourceManager.isTrackedPlayer(targetIdStr)) {
+          const mp = parseDecRange(text, fStart[6]!, fEnd[6]!);
+          if (mp >= 0) this.resourceManager.handleMpUpdate(targetIdStr, mp);
         }
       }
       if (this.combatTimeStamp !== 0) {
@@ -1357,9 +1050,9 @@ export class KeigennLogEngine {
       let n = scanLineFields(text, lineStart, lineEnd, 2);
       if (n <= 2) return;
       const effectIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
-      if (this.pctPending.size > 0) {
+      if (this.resourceManager.hasPendingTimeCheck()) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (effectIdNum < 0 || !trackedEffectIdSet.has(effectIdNum)) return;
       n = scanLineFieldsFrom(text, n, lineEnd, 9);
@@ -1371,44 +1064,29 @@ export class KeigennLogEngine {
       const targetIdNum = parseHexRange(text, fStart[7]!, fEnd[7]!);
       if (targetIdNum < 0) return;
 
-      // 学者秘策与绘灵法师涂层追踪
-      if (isFriendlyTarget) {
-        if (effectIdNum === SCH_STATUS_RECITATION && this.trackedSch.has(targetIdNum)) {
-          if (!this.schRecitation.get(targetIdNum)) {
-            this.schRecitation.set(targetIdNum, true);
-            this.resVersion++;
-          }
-        } else if (
-          (effectIdNum === PCT_STATUS_COAT || effectIdNum === PCT_STATUS_GRASSA) &&
-          this.trackedPct.has(targetIdNum)
-        ) {
-          const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-          if (ts > 0) {
-            const durMs = parseFloatMsRange(text, fStart[4]!, fEnd[4]!);
-            if (effectIdNum === PCT_STATUS_COAT) {
-              this.pctShields.set(targetIdNum, { type: 0, expiresAt: ts + durMs });
-            } else {
-              this.pctShields.set(targetIdNum, { type: 1, expiresAt: ts + durMs });
-              this.pctPending.delete(targetIdNum);
-            }
-          }
+      const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
+      const durMs = parseFloatMsRange(text, fStart[4]!, fEnd[4]!);
+
+      // 学者秘策与绘灵法师涂层追踪（统一交给 JobResourceManager）
+      if (isFriendlyTarget && this.resourceManager.hasEffectTrackers()) {
+        const targetIdStr = this.partyIdStrByNum.get(targetIdNum);
+        if (targetIdStr && this.resourceManager.isTrackedPlayer(targetIdStr)) {
+          this.resourceManager.handleGainEffect(targetIdStr, effectIdNum, ts, durMs);
         }
       }
 
-      const staticK = keigennStaticMap.get(effectIdNum);
+      const staticK = keigennById.get(effectIdNum);
       let isUniversal = false;
       if (staticK) {
         if (isFriendlyTarget !== staticK.isFriendly) return;
       } else {
         const isVuln = isFriendlyTarget
-          ? vulnFriendlyIdSet.has(effectIdNum)
-          : vulnEnemyIdSet.has(effectIdNum);
+          ? universalVulnerableFriendlyById.has(effectIdNum)
+          : universalVulnerableEnemyById.has(effectIdNum);
         if (!isVuln) return;
         isUniversal = true;
       }
 
-      const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-      const durMs = parseFloatMsRange(text, fStart[4]!, fEnd[4]!);
       const count = parseHexRange(text, fStart[9]!, fEnd[9]!);
       const safeCount = count > 0 ? count : 0;
       const sourceIdNum = parseHexRange(text, fStart[5]!, fEnd[5]!);
@@ -1426,10 +1104,10 @@ export class KeigennLogEngine {
         isUniversal,
         isPvpStacked: !isUniversal && this.isPvP && safeCount > 1 && safeCount <= 16,
         isAbsorbed: !isUniversal && staticK!.type === "absorbed",
-        canStack: isUniversal ? true : staticK!.canStack,
-        perfPhysics: isUniversal ? 1 : staticK!.perfPhysics,
-        perfMagic: isUniversal ? 1 : staticK!.perfMagic,
-        perfDarkness: isUniversal ? 1 : staticK!.perfDarkness,
+        canStack: isUniversal ? true : Boolean(staticK!.canStack),
+        perfPhysics: isUniversal ? 1 : staticK!.performance.physics,
+        perfMagic: isUniversal ? 1 : staticK!.performance.magic,
+        perfDarkness: isUniversal ? 1 : staticK!.performance.darkness,
       };
 
       if (isFriendlyTarget) {
@@ -1456,9 +1134,9 @@ export class KeigennLogEngine {
       let n = scanLineFields(text, lineStart, lineEnd, 2);
       if (n <= 2) return;
       const effectIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
-      if (this.pctPending.size > 0) {
+      if (this.resourceManager.hasPendingTimeCheck()) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (effectIdNum < 0 || !trackedEffectIdSet.has(effectIdNum)) return;
       n = scanLineFieldsFrom(text, n, lineEnd, 8);
@@ -1470,23 +1148,16 @@ export class KeigennLogEngine {
         if (targetIdNum < 0) return;
         this.statusFriendly.get(targetIdNum)?.delete(effectIdNum);
 
-        if (effectIdNum === SCH_STATUS_RECITATION && this.schRecitation.get(targetIdNum)) {
-          this.schRecitation.delete(targetIdNum);
-          this.resVersion++;
-        } else if (
-          (effectIdNum === PCT_STATUS_COAT || effectIdNum === PCT_STATUS_GRASSA) &&
-          this.trackedPct.has(targetIdNum)
-        ) {
-          const shield = this.pctShields.get(targetIdNum);
-          if (shield) {
+        if (this.resourceManager.hasEffectTrackers()) {
+          const targetIdStr = this.partyIdStrByNum.get(targetIdNum);
+          if (targetIdStr && this.resourceManager.isTrackedPlayer(targetIdStr)) {
             const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-            if (effectIdNum === PCT_STATUS_COAT && shield.type === 0) {
-              if (shield.expiresAt - ts > 500) this.pctPending.set(targetIdNum, ts);
-              this.pctShields.delete(targetIdNum);
-            } else if (effectIdNum === PCT_STATUS_GRASSA && shield.type === 1) {
-              if (shield.expiresAt - ts > 500) this.recordPctReduce(targetIdNum, 30000);
-              this.pctShields.delete(targetIdNum);
-            }
+            this.resourceManager.handleLoseEffect(
+              targetIdStr,
+              effectIdNum,
+              ts,
+              this.handleCooldownReduce,
+            );
           }
         }
       } else {
@@ -1498,13 +1169,7 @@ export class KeigennLogEngine {
 
     // 21 / 22 Ability / NetworkAOEAbility
     if (typeCode === 21 || typeCode === 22) {
-      const hasAnyTracker =
-        this.trackedPld.size > 0 ||
-        this.trackedDrk.size > 0 ||
-        this.trackedWhm.size > 0 ||
-        this.trackedSch.size > 0 ||
-        this.trackedSge.size > 0 ||
-        this.pctPending.size > 0;
+      const hasAnyTracker = this.resourceManager.hasActiveTrackers();
       if (this.combatTimeStamp === 0 && !hasAnyTracker) return;
 
       // 先仅扫描前 6 列即可判断是否丢弃或做非暗黑骑士的 Boss 攻击快路径
@@ -1519,120 +1184,29 @@ export class KeigennLogEngine {
       const targetIsParty = tgtChar === 49 && this.partyIdNumSet.has(targetIdNum);
 
       const isTrackedSkill = srcChar === 49 && this.trackedSkillMinLevel.has(abilityIdDec);
-      const isPldSrc = this.trackedPld.has(sourceIdNum);
-      const isDrkSrc = this.trackedDrk.has(sourceIdNum);
-      const isWhmSrc = this.trackedWhm.has(sourceIdNum);
-      const isSchSrc = this.trackedSch.has(sourceIdNum);
-      const isSgeSrc = this.trackedSge.has(sourceIdNum);
+      const sourceIdStr = srcChar === 49 ? this.partyIdStrByNum.get(sourceIdNum) : undefined;
+      const isTrackedSource = Boolean(
+        sourceIdStr && this.resourceManager.isTrackedPlayer(sourceIdStr),
+      );
+      const hasPending = this.resourceManager.hasPendingTimeCheck();
 
-      if (
-        !targetIsParty &&
-        !isTrackedSkill &&
-        !isPldSrc &&
-        !isDrkSrc &&
-        !isWhmSrc &&
-        !isSchSrc &&
-        !isSgeSrc &&
-        this.pctPending.size === 0
-      ) {
+      if (!targetIsParty && !isTrackedSkill && !isTrackedSource && !hasPending) {
         return;
       }
 
       const timestamp = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-      if (this.pctPending.size > 0 && timestamp > 0) this.checkPctPending(timestamp);
-      if (this.trackedWhm.size > 0 && timestamp > 0) this.updateWhmLilies(timestamp);
+      if (timestamp > 0) this.resourceManager.tick(timestamp, this.handleCooldownReduce);
 
-      // 内联 6 职业量谱更新
-      if (isPldSrc) {
-        if (abilityIdDec === PLD_ATTACK) {
-          const cur = this.pldGauge.get(sourceIdNum) ?? 100;
-          const next = cur + 5 > 100 ? 100 : cur + 5;
-          if (next !== cur) {
-            this.pldGauge.set(sourceIdNum, next);
-            this.resVersion++;
-          }
-        } else if (
-          abilityIdDec === PLD_SHELLTRON ||
-          abilityIdDec === PLD_HOLY_SHELLTRON ||
-          abilityIdDec === PLD_INTERVENTION ||
-          abilityIdDec === PLD_COVER
-        ) {
-          const cur = this.pldGauge.get(sourceIdNum) ?? 100;
-          const next = cur - 50 < 0 ? 0 : cur - 50;
-          if (next !== cur) {
-            this.pldGauge.set(sourceIdNum, next);
-            this.resVersion++;
+      if (isTrackedSource && sourceIdStr) {
+        let currentMp: number | undefined;
+        if (this.resourceManager.needsFullAbilityFields(sourceIdStr)) {
+          fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 46);
+          if (fullCount > 36) {
+            const mp = parseDecRange(text, fStart[36]!, fEnd[36]!);
+            if (mp >= 0) currentMp = mp;
           }
         }
-      } else if (isSgeSrc) {
-        this.updateSgeStacks(sourceIdNum, timestamp);
-        if (
-          abilityIdDec === SGE_DRUOCHOLE ||
-          abilityIdDec === SGE_KERACHOLE ||
-          abilityIdDec === SGE_IXOCHOLE ||
-          abilityIdDec === SGE_TAUROCHOLE
-        ) {
-          const cur = this.sgeStacks.get(sourceIdNum) ?? 0;
-          if (cur > 0) {
-            this.sgeStacks.set(sourceIdNum, cur - 1);
-            this.resVersion++;
-          }
-        } else if (abilityIdDec === SGE_RHIZOMATA) {
-          const cur = this.sgeStacks.get(sourceIdNum) ?? 0;
-          const next = cur + 1 > 3 ? 3 : cur + 1;
-          if (next !== cur) {
-            this.sgeStacks.set(sourceIdNum, next);
-            this.resVersion++;
-          }
-        }
-      } else if (isSchSrc) {
-        if (abilityIdDec === SCH_RECITATION) {
-          this.schLastRecUsed.set(sourceIdNum, timestamp);
-          this.resVersion++;
-        }
-        if (abilityIdDec === SCH_AETHERFLOW || abilityIdDec === SCH_DISSIPATION) {
-          if (this.schStacks.get(sourceIdNum) !== 3) {
-            this.schStacks.set(sourceIdNum, 3);
-            this.resVersion++;
-          }
-        } else if (abilityIdDec === SCH_INDOM || abilityIdDec === SCH_EXCOG) {
-          if (!this.schRecitation.get(sourceIdNum)) {
-            const cur = this.schStacks.get(sourceIdNum) ?? 0;
-            if (cur > 0) {
-              this.schStacks.set(sourceIdNum, cur - 1);
-              this.resVersion++;
-            }
-          }
-        } else if (abilityIdDec === SCH_ENERGY_DRAIN || abilityIdDec === SCH_SOIL) {
-          const cur = this.schStacks.get(sourceIdNum) ?? 0;
-          if (cur > 0) {
-            this.schStacks.set(sourceIdNum, cur - 1);
-            this.resVersion++;
-          }
-        }
-      } else if (isWhmSrc) {
-        if (!this.whmInCombat.get(sourceIdNum)) {
-          this.whmInCombat.set(sourceIdNum, true);
-          this.whmLastGen.set(sourceIdNum, timestamp);
-        }
-        if (abilityIdDec === WHM_SOLACE || abilityIdDec === WHM_RAPTURE) {
-          const cur = this.whmLilies.get(sourceIdNum) ?? 3;
-          if (cur > 0) {
-            this.whmLilies.set(sourceIdNum, cur - 1);
-            this.resVersion++;
-          }
-        }
-      }
-
-      if (isDrkSrc) {
-        fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 46);
-        if (fullCount > 36) {
-          const mp = parseDecRange(text, fStart[36]!, fEnd[36]!);
-          if (mp >= 0 && this.drkMp.get(sourceIdNum) !== mp) {
-            this.drkMp.set(sourceIdNum, mp);
-            this.resVersion++;
-          }
-        }
+        this.resourceManager.handleAbility(sourceIdStr, abilityIdDec, timestamp, currentMp);
       }
 
       if (this.combatTimeStamp === 0) return;
@@ -1675,14 +1249,7 @@ export class KeigennLogEngine {
       let flagInt = parseHexRange(text, fStart[flagFieldIdx]!, fEnd[flagFieldIdx]!);
       // 跳过前置状态/占位槽（最多两槽，0x0E 高位可非零，如 E80E 后的 750003 或摆脱双 0x0E 后的治疗）
       for (let i = 0; i < 2; i++) {
-        if (
-          flagInt === 0x3e ||
-          flagInt === 0x113 ||
-          flagInt === 0x213 ||
-          flagInt === 0x313 ||
-          flagInt === 0xa10 ||
-          (flagInt & 0xff) === 0x0e
-        ) {
+        if (isShiftFlagInt(flagInt)) {
           if (fullCount <= 13) fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 13);
           flagFieldIdx += 2;
           if (flagFieldIdx + 1 < fullCount) {
@@ -1696,14 +1263,8 @@ export class KeigennLogEngine {
       if (flagInt < 0) return;
 
       const lowByte = flagInt & 0xff;
-      const isHealFlag = lowByte === 0x04;
-      const isAttackFlag =
-        !isHealFlag &&
-        (lowByte === 0x03 ||
-          lowByte === 0x01 ||
-          lowByte === 0x05 ||
-          lowByte === 0x06 ||
-          lowByte === 0x36);
+      const isHealFlag = isHealFlagLowByte(lowByte);
+      const isAttackFlag = !isHealFlag && isAttackFlagLowByte(lowByte);
       if (!isHealFlag && !isAttackFlag) return;
 
       const dmgFieldIdx = flagFieldIdx + 1;
@@ -1749,22 +1310,19 @@ export class KeigennLogEngine {
           }
         }
         const actionCN = hasCn ? cn! : action;
-        const isAA = isAutoAttackName(action) || isAutoAttackName(actionCN);
-        const filterAA = isAA || matchesParseAAFilter(action);
+        const isAA =
+          isAutoAttackName(action) || isAutoAttackName(actionCN) || matchesParseAAFilter(action);
         abMeta = {
           actionIdx: builder.internString(action),
           actionCNIdx: builder.internString(actionCN),
           idStrIdx: builder.internString(text.slice(fStart[4]!, fEnd[4]!)),
           isAA,
-          filterAA,
         };
         // 含 _rsv_ 且未命中字典时不缓存，等待后续 262 补齐
         if (!action.startsWith("rsv_")) {
           enc.abilityCache.set(abilityIdDec, abMeta);
         }
       }
-
-      if (!this.options.parseAA && abMeta.filterAA) return;
 
       const flagsPacked = decodeFlagsPacked(flagInt);
       const effectCode = flagsPacked & 0xf;
@@ -1780,8 +1338,7 @@ export class KeigennLogEngine {
       const kOffset = builder.data.keigennLen;
       let kCount = 0;
       let reductionMultiplier = 1;
-      const calcReduction =
-        !isHeal && effectCode !== EFFECT_INSTANT_DEATH && effectCode !== EFFECT_DODGE;
+      const calcReduction = !isHeal && effectCode !== EFFECT_INSTANT_DEATH && effectCode !== 1;
 
       const friendlyMap = this.statusFriendly.get(targetIdNum);
       if (friendlyMap && friendlyMap.size > 0) {
@@ -1940,9 +1497,9 @@ export class KeigennLogEngine {
     // 24 NetworkDoT / HoT
     if (typeCode === 24) {
       const n = scanLineFields(text, lineStart, lineEnd, 8);
-      if (this.pctPending.size > 0 && n > 1) {
+      if (this.resourceManager.hasPendingTimeCheck() && n > 1) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-        if (ts > 0) this.checkPctPending(ts);
+        if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
       if (n <= 8 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
@@ -1955,7 +1512,7 @@ export class KeigennLogEngine {
       const isHoT = w0 === 72 && text.charCodeAt(wS + 1) === 111 && text.charCodeAt(wS + 2) === 84;
       const isDoT =
         !isHoT && w0 === 68 && text.charCodeAt(wS + 1) === 111 && text.charCodeAt(wS + 2) === 84;
-      if (!isHoT && (!isDoT || !this.options.parseDoT)) return;
+      if (!isHoT && !isDoT) return;
 
       const effectIdNum = parseHexRange(text, fStart[5]!, fEnd[5]!);
       const isMicrocosmos = isHoT && effectIdNum === 0xa9e;
@@ -2009,39 +1566,12 @@ export class KeigennLogEngine {
       if (n <= 5) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       const timestamp = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-      if (this.pctPending.size > 0 && timestamp > 0) this.checkPctPending(timestamp);
-      if (this.trackedWhm.size > 0 && timestamp > 0) this.updateWhmLilies(timestamp);
+      if (timestamp > 0) this.resourceManager.tick(timestamp, this.handleCooldownReduce);
 
       // 更新死亡角色量谱清零
-      if (this.trackedDrk.has(targetIdNum) && this.drkMp.get(targetIdNum) !== 0) {
-        this.drkMp.set(targetIdNum, 0);
-        this.resVersion++;
-      }
-      if (this.trackedPld.has(targetIdNum) && this.pldGauge.get(targetIdNum) !== 0) {
-        this.pldGauge.set(targetIdNum, 0);
-        this.resVersion++;
-      }
-      if (this.trackedSge.has(targetIdNum)) {
-        this.sgeStacks.set(targetIdNum, 0);
-        this.sgeLastGen.delete(targetIdNum);
-        this.resVersion++;
-      }
-      if (this.trackedSch.has(targetIdNum)) {
-        if (this.schStacks.get(targetIdNum) !== 0 || this.schRecitation.get(targetIdNum)) {
-          this.schStacks.set(targetIdNum, 0);
-          this.schRecitation.delete(targetIdNum);
-          this.resVersion++;
-        }
-      }
-      if (this.trackedPct.has(targetIdNum)) {
-        this.pctShields.delete(targetIdNum);
-        this.pctPending.delete(targetIdNum);
-      }
-      if (this.trackedWhm.has(targetIdNum)) {
-        this.whmLilies.set(targetIdNum, 0);
-        this.whmInCombat.set(targetIdNum, false);
-        this.whmLastGen.delete(targetIdNum);
-        this.resVersion++;
+      const targetIdStr = this.partyIdStrByNum.get(targetIdNum);
+      if (targetIdStr && this.resourceManager.isTrackedPlayer(targetIdStr)) {
+        this.resourceManager.handleDeath(targetIdStr);
       }
       this.shieldByIdNum.delete(targetIdNum);
 
@@ -2098,21 +1628,9 @@ export class KeigennLogEngine {
       const inACT = text.charCodeAt(fStart[2]!) === 49;
       const inGame = text.charCodeAt(fStart[3]!) === 49;
       const timestamp = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
-      if (this.pctPending.size > 0 && timestamp > 0) this.checkPctPending(timestamp);
-      if (this.trackedWhm.size > 0 && timestamp > 0) {
-        this.updateWhmLilies(timestamp);
-        const isCombat = inACT || inGame;
-        for (const idNum of this.trackedWhm) {
-          if (isCombat) {
-            if (!this.whmInCombat.get(idNum)) {
-              this.whmInCombat.set(idNum, true);
-              this.whmLastGen.set(idNum, timestamp);
-            }
-          } else if (this.whmInCombat.get(idNum)) {
-            this.whmInCombat.set(idNum, false);
-            this.whmLastGen.delete(idNum);
-          }
-        }
+      if (timestamp > 0) {
+        this.resourceManager.tick(timestamp, this.handleCooldownReduce);
+        this.resourceManager.handleCombat(inACT || inGame, timestamp);
       }
 
       if (inACT || inGame) {

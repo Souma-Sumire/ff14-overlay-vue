@@ -3,7 +3,8 @@ import type { Keigenn, Status } from "@/types/keigennRecord2";
 import { keigenns } from "../resources/keigenn";
 import { completeIcon, statusData } from "../resources/logic/status";
 
-const keigennMap: Map<string, Keigenn> = new Map();
+const keigennHexMap = new Map<string, Keigenn>();
+export const keigennById = new Map<number, Keigenn>();
 
 for (const keigenn of keigenns) {
   const statusEntry = statusData[keigenn.id];
@@ -13,18 +14,16 @@ for (const keigenn of keigenns) {
   } else {
     keigenn.fullIcon = completeIcon(statusEntry[1]);
   }
-  keigennMap.set(keigenn.id.toString(16).toUpperCase().padStart(2, "0"), keigenn as Keigenn);
+  const entry = keigenn as Keigenn;
+  keigennById.set(entry.id, entry);
+  keigennHexMap.set(entry.id.toString(16).toUpperCase().padStart(2, "0"), entry);
 }
 
 export function getKeigenn(decId: string): Keigenn | undefined {
-  const keigenn = keigennMap.get(decId);
+  const keigenn = keigennHexMap.get(decId);
   // 浅拷贝一次，避免修改原对象的属性。
   if (!keigenn) return undefined;
   return { ...keigenn };
-}
-
-export function getKeigennRef(hexId: string): Readonly<Keigenn> | undefined {
-  return keigennMap.get(hexId);
 }
 
 export function multiplierEffect(
@@ -73,11 +72,9 @@ export interface UniversalVulnerableEntry {
   isFriendly: boolean;
 }
 
-export const universalVulnerableFriendly = new Map<string, UniversalVulnerableEntry>();
-export const universalVulnerableEnemy = new Map<string, UniversalVulnerableEntry>();
-export const universalVulnerableFriendlyHex = new Map<string, UniversalVulnerableEntry>();
-export const universalVulnerableEnemyHex = new Map<string, UniversalVulnerableEntry>();
-export const trackedEffectHexIds = new Set<string>(keigennMap.keys());
+export const universalVulnerableFriendlyById = new Map<number, UniversalVulnerableEntry>();
+export const universalVulnerableEnemyById = new Map<number, UniversalVulnerableEntry>();
+export const trackedKeigennEffectIds = new Set<number>(keigennById.keys());
 
 for (const key in statusData) {
   const tuple = statusData[key as unknown as number];
@@ -87,17 +84,12 @@ for (const key in statusData) {
   const isEnemy = regEnemy.test(name);
   if (!isFriendly && !isEnemy) continue;
   const id = Number(key);
-  const hexKey = id.toString(16).toUpperCase().padStart(2, "0");
   const fullIcon = completeIcon(icon);
-  trackedEffectHexIds.add(hexKey);
+  trackedKeigennEffectIds.add(id);
   if (isFriendly) {
-    const entry: UniversalVulnerableEntry = { id, name, icon, fullIcon, isFriendly: true };
-    universalVulnerableFriendly.set(key, entry);
-    universalVulnerableFriendlyHex.set(hexKey, entry);
+    universalVulnerableFriendlyById.set(id, { id, name, icon, fullIcon, isFriendly: true });
   }
   if (isEnemy) {
-    const entry: UniversalVulnerableEntry = { id, name, icon, fullIcon, isFriendly: false };
-    universalVulnerableEnemy.set(key, entry);
-    universalVulnerableEnemyHex.set(hexKey, entry);
+    universalVulnerableEnemyById.set(id, { id, name, icon, fullIcon, isFriendly: false });
   }
 }
