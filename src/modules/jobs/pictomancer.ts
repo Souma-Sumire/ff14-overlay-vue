@@ -28,36 +28,12 @@ interface ActiveShield {
  * 主要逻辑：监控坦培拉涂层护盾是否因吸收伤害而提前破碎，并缩短其复唱时间。
  */
 export class PictomancerTracker extends BaseTracker {
-  // characterId -> 活跃护盾信息
-  private activeShields: Record<string, ActiveShield> = {};
-  // 记录刚刚消失的涂层，用于判定是破碎还是转化为油性。
-  // characterId -> 消失时的日志时间戳
-  private pendingTransitions: Record<string, number> = {};
-  private pendingCount = 0;
-
-  protected cleanupRedundantPlayers() {
-    // 清理不再追踪的 ID
-    for (const id in this.activeShields) {
-      if (!this.playerIds.has(id)) {
-        delete this.activeShields[id];
-      }
-    }
-    for (const id in this.pendingTransitions) {
-      if (!this.playerIds.has(id)) {
-        delete this.pendingTransitions[id];
-        this.pendingCount--;
-      }
-    }
-  }
-
-  public reset() {
-    this.activeShields = {};
-    this.pendingTransitions = {};
-    this.pendingCount = 0;
-  }
+  private readonly activeShields = this.createPlayerMap<ActiveShield>();
+  // 记录涂层消失时间，用于判定是破碎还是转化为油性。
+  private readonly pendingTransitions = this.createPlayerMap<number>();
 
   public hasPendingTransitions(): boolean {
-    return this.pendingCount > 0;
+    return this.pendingTransitions.size > 0;
   }
 
   public getResource(_characterId: string): number | undefined {
@@ -70,13 +46,11 @@ export class PictomancerTracker extends BaseTracker {
     cooldownTracker?: Record<string, Record<number, number[]>>,
     onCooldownReduce?: CooldownReduceCallback,
   ) {
-    for (const charId in this.pendingTransitions) {
-      const lostAt = this.pendingTransitions[charId]!;
+    for (const [charId, lostAt] of this.pendingTransitions) {
       if (currentTimestamp - lostAt >= 300) {
         // 观察期内没有观察到转化为油性，判定为破碎
         this.reduceCooldown(charId, 60000, cooldownTracker, onCooldownReduce);
-        delete this.pendingTransitions[charId];
-        this.pendingCount--;
+        this.pendingTransitions.delete(charId);
       }
     }
   }
@@ -86,17 +60,14 @@ export class PictomancerTracker extends BaseTracker {
     cooldownTracker?: Record<string, Record<number, number[]>>,
     onCooldownReduce?: CooldownReduceCallback,
   ) {
-    if (this.pendingCount > 0 && Number.isFinite(timestamp) && timestamp > 0) {
+    if (this.hasPendingTransitions() && Number.isFinite(timestamp) && timestamp > 0) {
       this.checkPending(timestamp, cooldownTracker, onCooldownReduce);
     }
   }
 
   public override onDeath(targetId: string) {
-    delete this.activeShields[targetId];
-    if (this.pendingTransitions[targetId] !== undefined) {
-      delete this.pendingTransitions[targetId];
-      this.pendingCount--;
-    }
+    this.activeShields.delete(targetId);
+    this.pendingTransitions.delete(targetId);
   }
 
   public override onGainEffect(
@@ -112,13 +83,10 @@ export class PictomancerTracker extends BaseTracker {
     if (!Number.isFinite(timestamp) || timestamp <= 0) return;
 
     if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
-      this.activeShields[targetId] = { type: "coat", expiresAt: timestamp + durationMs };
+      this.activeShields.set(targetId, { type: "coat", expiresAt: timestamp + durationMs });
     } else {
-      this.activeShields[targetId] = { type: "grassa", expiresAt: timestamp + durationMs };
-      if (this.pendingTransitions[targetId] !== undefined) {
-        delete this.pendingTransitions[targetId];
-        this.pendingCount--;
-      }
+      this.activeShields.set(targetId, { type: "grassa", expiresAt: timestamp + durationMs });
+      this.pendingTransitions.delete(targetId);
     }
   }
 
@@ -135,20 +103,19 @@ export class PictomancerTracker extends BaseTracker {
     }
     if (!Number.isFinite(timestamp) || timestamp <= 0) return;
 
-    const shield = this.activeShields[targetId];
+    const shield = this.activeShields.get(targetId);
     if (effectId === PCT_STATUS_IDS.TEMPERA_COAT) {
       if (shield?.type === "coat") {
         if (shield.expiresAt - timestamp > 500) {
-          if (this.pendingTransitions[targetId] === undefined) this.pendingCount++;
-          this.pendingTransitions[targetId] = timestamp;
+          this.pendingTransitions.set(targetId, timestamp);
         }
-        delete this.activeShields[targetId];
+        this.activeShields.delete(targetId);
       }
     } else if (shield?.type === "grassa") {
       if (shield.expiresAt - timestamp > 500) {
         this.reduceCooldown(targetId, 30000, cooldownTracker, onCooldownReduce);
       }
-      delete this.activeShields[targetId];
+      this.activeShields.delete(targetId);
     }
   }
 
@@ -160,10 +127,10 @@ export class PictomancerTracker extends BaseTracker {
     onCooldownReduce?: CooldownReduceCallback,
   ) {
     const isEffectLine = type === "26" || type === "30";
-    if (!isEffectLine && this.pendingCount === 0) return;
+    if (!isEffectLine && !this.hasPendingTransitions()) return;
 
     let timestamp = parsedTimestamp;
-    if (this.pendingCount > 0) {
+    if (this.hasPendingTransitions()) {
       if (timestamp === undefined) {
         timestamp = parseActTimestampMs(splitLine[1]);
       }

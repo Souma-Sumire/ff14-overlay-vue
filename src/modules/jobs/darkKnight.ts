@@ -2,45 +2,31 @@ import logDefinitions from "../../../cactbot/resources/netlog_defs";
 import { BaseTracker } from "./baseTracker";
 
 export class DarkKnightTracker extends BaseTracker {
-  // characterId -> current mp
-  private mp: Record<string, number> = {};
-
-  protected cleanupRedundantPlayers() {
-    for (const id in this.mp) {
-      if (!this.playerIds.has(id)) {
-        delete this.mp[id];
-      }
-    }
-  }
-
-  public reset() {
-    this.mp = {};
-    this.stateVersion++;
-  }
+  private readonly mp = this.createPlayerMap<number>();
 
   public getResource(characterId: string): number | undefined {
-    return this.mp[characterId] ?? 10000;
+    return this.mp.get(characterId) ?? 10000;
   }
 
   public override exportTrackedState() {
     const resources: Record<string, number> = {};
     for (const id of this.playerIds) {
-      resources[id] = this.mp[id] ?? 10000;
+      resources[id] = this.mp.get(id) ?? 10000;
     }
     return { resources };
   }
 
   public fill() {
     for (const id of this.playerIds) {
-      this.mp[id] = 10000;
+      this.mp.set(id, 10000);
     }
     this.stateVersion++;
   }
 
   public override onMpUpdate(targetId: string, currentMp: number) {
     if (!this.playerIds.has(targetId)) return;
-    if (Number.isFinite(currentMp) && currentMp >= 0 && this.mp[targetId] !== currentMp) {
-      this.mp[targetId] = currentMp;
+    if (Number.isFinite(currentMp) && currentMp >= 0 && this.mp.get(targetId) !== currentMp) {
+      this.mp.set(targetId, currentMp);
       this.stateVersion++;
     }
   }
@@ -55,8 +41,8 @@ export class DarkKnightTracker extends BaseTracker {
   }
 
   public override onDeath(targetId: string) {
-    if (this.playerIds.has(targetId) && this.mp[targetId] !== 0) {
-      this.mp[targetId] = 0;
+    if (this.playerIds.has(targetId) && this.mp.get(targetId) !== 0) {
+      this.mp.set(targetId, 0);
       this.stateVersion++;
     }
   }

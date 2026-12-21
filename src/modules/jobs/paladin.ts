@@ -10,37 +10,24 @@ const PLD_ACTION_IDS = {
 };
 
 export class PaladinTracker extends BaseTracker {
-  // characterId -> current oath (0-100)
-  private gauge: Record<string, number> = {};
-
-  protected cleanupRedundantPlayers() {
-    for (const id in this.gauge) {
-      if (!this.playerIds.has(id)) {
-        delete this.gauge[id];
-      }
-    }
-  }
-
-  public reset() {
-    this.gauge = {};
-    this.stateVersion++;
-  }
+  // 忠义值（0～100）
+  private readonly gauge = this.createPlayerMap<number>();
 
   public getResource(characterId: string): number | undefined {
-    return this.gauge[characterId] ?? 100;
+    return this.gauge.get(characterId) ?? 100;
   }
 
   public override exportTrackedState() {
     const resources: Record<string, number> = {};
     for (const id of this.playerIds) {
-      resources[id] = this.gauge[id] ?? 100;
+      resources[id] = this.gauge.get(id) ?? 100;
     }
     return { resources };
   }
 
   public fill() {
     for (const id of this.playerIds) {
-      this.gauge[id] = 100;
+      this.gauge.set(id, 100);
     }
     this.stateVersion++;
   }
@@ -60,8 +47,8 @@ export class PaladinTracker extends BaseTracker {
   }
 
   public override onDeath(targetId: string) {
-    if (this.playerIds.has(targetId) && this.gauge[targetId] !== 0) {
-      this.gauge[targetId] = 0;
+    if (this.playerIds.has(targetId) && this.gauge.get(targetId) !== 0) {
+      this.gauge.set(targetId, 0);
       this.stateVersion++;
     }
   }
@@ -87,8 +74,8 @@ export class PaladinTracker extends BaseTracker {
   private consumeGauge(characterId: string, amount: number) {
     const current = this.getResource(characterId)!;
     const next = Math.max(0, current - amount);
-    if (this.gauge[characterId] !== next) {
-      this.gauge[characterId] = next;
+    if (this.gauge.get(characterId) !== next) {
+      this.gauge.set(characterId, next);
       this.stateVersion++;
     }
   }
@@ -96,8 +83,8 @@ export class PaladinTracker extends BaseTracker {
   private addGauge(characterId: string, amount: number) {
     const current = this.getResource(characterId)!;
     const next = Math.min(100, current + amount);
-    if (this.gauge[characterId] !== next) {
-      this.gauge[characterId] = next;
+    if (this.gauge.get(characterId) !== next) {
+      this.gauge.set(characterId, next);
       this.stateVersion++;
     }
   }

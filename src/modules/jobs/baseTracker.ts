@@ -3,6 +3,14 @@ import type { CooldownReduceCallback, ResourceTracker } from "@/types/JobResourc
 export abstract class BaseTracker implements ResourceTracker {
   protected playerIds: Set<string> = new Set();
   protected stateVersion = 0;
+  private readonly playerMaps: Map<string, unknown>[] = [];
+
+  /** 按角色独立保存的状态，统一在离队、转职和重置时清理。 */
+  protected createPlayerMap<T>(): Map<string, T> {
+    const state = new Map<string, T>();
+    this.playerMaps.push(state);
+    return state;
+  }
 
   public getStateVersion(): number {
     return this.stateVersion;
@@ -10,16 +18,19 @@ export abstract class BaseTracker implements ResourceTracker {
 
   public updateTrackedPlayers(playerIds: string[]): void {
     this.playerIds = new Set(playerIds);
-    this.cleanupRedundantPlayers();
+    for (const state of this.playerMaps) {
+      for (const id of state.keys()) {
+        if (!this.playerIds.has(id)) state.delete(id);
+      }
+    }
     this.stateVersion++;
   }
 
-  /**
-   * 子类实现此方法以清理不再追踪的玩家 ID 的缓存数据
-   */
-  protected abstract cleanupRedundantPlayers(): void;
+  public reset(): void {
+    for (const state of this.playerMaps) state.clear();
+    this.stateVersion++;
+  }
 
-  public abstract reset(): void;
   public abstract processLine(
     type: string,
     splitLine: string[],

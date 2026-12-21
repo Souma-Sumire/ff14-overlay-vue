@@ -11,33 +11,19 @@ const SGE_ACTION_IDS = {
 };
 
 export class SageTracker extends BaseTracker {
-  // characterId -> current stacks (0-3)
-  private stacks: Record<string, number> = {};
-  // characterId -> last generation timestamp
-  private lastGenTime: Record<string, number> = {};
-
-  protected cleanupRedundantPlayers() {
-    for (const state of [this.stacks, this.lastGenTime]) {
-      for (const id in state) {
-        if (!this.playerIds.has(id)) delete state[id];
-      }
-    }
-  }
-
-  public reset() {
-    this.stacks = {};
-    this.lastGenTime = {};
-    this.stateVersion++;
-  }
+  // 资源层数（0～3）
+  private readonly stacks = this.createPlayerMap<number>();
+  // 上次生成资源的时间
+  private readonly lastGenTime = this.createPlayerMap<number>();
 
   public getResource(characterId: string): number | undefined {
-    return this.stacks[characterId] ?? 3;
+    return this.stacks.get(characterId) ?? 3;
   }
 
   public override exportTrackedState() {
     const resources: Record<string, number> = {};
     for (const id of this.playerIds) {
-      resources[id] = this.stacks[id] ?? 3;
+      resources[id] = this.stacks.get(id) ?? 3;
     }
     return { resources };
   }
@@ -45,8 +31,8 @@ export class SageTracker extends BaseTracker {
   public fill() {
     const now = Date.now();
     for (const id of this.playerIds) {
-      this.stacks[id] = 3;
-      this.lastGenTime[id] = now;
+      this.stacks.set(id, 3);
+      this.lastGenTime.set(id, now);
     }
     this.stateVersion++;
   }
@@ -68,8 +54,8 @@ export class SageTracker extends BaseTracker {
 
   public override onDeath(targetId: string) {
     if (this.playerIds.has(targetId)) {
-      this.stacks[targetId] = 0;
-      delete this.lastGenTime[targetId];
+      this.stacks.set(targetId, 0);
+      this.lastGenTime.delete(targetId);
       this.stateVersion++;
     }
   }
@@ -103,41 +89,42 @@ export class SageTracker extends BaseTracker {
   }
 
   private updateStacks(characterId: string, now: number) {
-    if (!this.lastGenTime[characterId]) {
-      this.lastGenTime[characterId] = now;
-      if (this.stacks[characterId] === undefined) {
-        this.stacks[characterId] = 3;
+    const last = this.lastGenTime.get(characterId);
+    if (!last) {
+      this.lastGenTime.set(characterId, now);
+      if (!this.stacks.has(characterId)) {
+        this.stacks.set(characterId, 3);
       }
       return;
     }
 
-    const elapsed = now - this.lastGenTime[characterId];
+    const elapsed = now - last;
     const generations = Math.floor(elapsed / 20000);
 
     if (generations > 0) {
-      const current = this.stacks[characterId] ?? 0;
+      const current = this.stacks.get(characterId) ?? 0;
       const next = Math.min(3, current + generations);
       if (next !== current) {
-        this.stacks[characterId] = next;
+        this.stacks.set(characterId, next);
         this.stateVersion++;
       }
-      this.lastGenTime[characterId] += generations * 20000;
+      this.lastGenTime.set(characterId, last + generations * 20000);
     }
   }
 
   private consumeStack(characterId: string) {
-    const current = this.stacks[characterId] || 0;
+    const current = this.stacks.get(characterId) || 0;
     if (current > 0) {
-      this.stacks[characterId] = current - 1;
+      this.stacks.set(characterId, current - 1);
       this.stateVersion++;
     }
   }
 
   private addStack(characterId: string) {
-    const current = this.stacks[characterId] || 0;
+    const current = this.stacks.get(characterId) || 0;
     const next = Math.min(3, current + 1);
     if (next !== current) {
-      this.stacks[characterId] = next;
+      this.stacks.set(characterId, next);
       this.stateVersion++;
     }
   }

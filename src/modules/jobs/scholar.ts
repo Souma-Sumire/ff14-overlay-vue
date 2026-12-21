@@ -35,30 +35,15 @@ export function getScholarRecitationExtraText(
 }
 
 export class ScholarTracker extends BaseTracker {
-  // characterId -> current stacks (0-3)
-  private stacks: Record<string, number> = {};
-  // characterId -> has recitation buff
-  private recitation: Record<string, boolean> = {};
-  // characterId -> last usage of Recitation
-  private lastRecitationUsed: Record<string, number> = {};
-
-  protected cleanupRedundantPlayers() {
-    for (const state of [this.stacks, this.recitation, this.lastRecitationUsed]) {
-      for (const id in state) {
-        if (!this.playerIds.has(id)) delete state[id];
-      }
-    }
-  }
-
-  public reset() {
-    this.stacks = {};
-    this.recitation = {};
-    this.lastRecitationUsed = {};
-    this.stateVersion++;
-  }
+  // 以太资源层数（0～3）
+  private readonly stacks = this.createPlayerMap<number>();
+  // 秘策状态
+  private readonly recitation = this.createPlayerMap<boolean>();
+  // 上次使用秘策的时间
+  private readonly lastRecitationUsed = this.createPlayerMap<number>();
 
   public getResource(characterId: string): number | undefined {
-    return this.stacks[characterId] ?? 0;
+    return this.stacks.get(characterId) ?? 0;
   }
 
   public override exportTrackedState() {
@@ -66,12 +51,12 @@ export class ScholarTracker extends BaseTracker {
     let schRecitation: Record<string, boolean> | undefined;
     let schLastRecitationUsed: Record<string, number> | undefined;
     for (const id of this.playerIds) {
-      resources[id] = this.stacks[id] ?? 0;
-      if (this.recitation[id]) {
+      resources[id] = this.stacks.get(id) ?? 0;
+      if (this.recitation.get(id)) {
         if (!schRecitation) schRecitation = {};
         schRecitation[id] = true;
       }
-      const lastRec = this.lastRecitationUsed[id];
+      const lastRec = this.lastRecitationUsed.get(id);
       if (lastRec) {
         if (!schLastRecitationUsed) schLastRecitationUsed = {};
         schLastRecitationUsed[id] = lastRec;
@@ -82,17 +67,17 @@ export class ScholarTracker extends BaseTracker {
 
   public fill() {
     for (const id of this.playerIds) {
-      this.stacks[id] = 3;
+      this.stacks.set(id, 3);
     }
     this.stateVersion++;
   }
 
   public isReady(characterId: string, skillId: number, cost: number): boolean {
     // 如果有秘策，且技能是不屈(3583)或深谋(7434)，则无视消耗
-    if (this.recitation[characterId] && isScholarRecitationFree(skillId)) {
+    if (this.recitation.get(characterId) && isScholarRecitationFree(skillId)) {
       return true;
     }
-    return (this.stacks[characterId] ?? 0) >= cost;
+    return (this.stacks.get(characterId) ?? 0) >= cost;
   }
 
   public getExtraText(
@@ -101,24 +86,28 @@ export class ScholarTracker extends BaseTracker {
     timestamp: number,
     _allCooldowns: Record<number, number[]>,
   ): string {
-    return getScholarRecitationExtraText(skillId, timestamp, this.lastRecitationUsed[characterId]);
+    return getScholarRecitationExtraText(
+      skillId,
+      timestamp,
+      this.lastRecitationUsed.get(characterId),
+    );
   }
 
   public override onAbility(sourceId: string, abilityId: number, timestamp: number) {
     if (!this.playerIds.has(sourceId)) return;
     if (abilityId === SCH_ACTION_IDS.RECITATION) {
-      this.lastRecitationUsed[sourceId] = timestamp;
+      this.lastRecitationUsed.set(sourceId, timestamp);
       this.stateVersion++;
     }
     if (abilityId === SCH_ACTION_IDS.AETHERFLOW || abilityId === SCH_ACTION_IDS.DISSIPATION) {
-      if (this.stacks[sourceId] !== 3) {
-        this.stacks[sourceId] = 3;
+      if (this.stacks.get(sourceId) !== 3) {
+        this.stacks.set(sourceId, 3);
         this.stateVersion++;
       }
       return;
     }
     if (isScholarRecitationFree(abilityId)) {
-      if (!this.recitation[sourceId]) {
+      if (!this.recitation.get(sourceId)) {
         this.consumeStack(sourceId);
       }
     } else if (
@@ -131,16 +120,16 @@ export class ScholarTracker extends BaseTracker {
 
   public override onGainEffect(targetId: string, effectId: number) {
     if (!this.playerIds.has(targetId)) return;
-    if (effectId === SCH_STATUS_IDS.RECITATION && !this.recitation[targetId]) {
-      this.recitation[targetId] = true;
+    if (effectId === SCH_STATUS_IDS.RECITATION && !this.recitation.get(targetId)) {
+      this.recitation.set(targetId, true);
       this.stateVersion++;
     }
   }
 
   public override onLoseEffect(targetId: string, effectId: number) {
     if (!this.playerIds.has(targetId)) return;
-    if (effectId === SCH_STATUS_IDS.RECITATION && this.recitation[targetId]) {
-      delete this.recitation[targetId];
+    if (effectId === SCH_STATUS_IDS.RECITATION && this.recitation.get(targetId)) {
+      this.recitation.delete(targetId);
       this.stateVersion++;
     }
   }
@@ -148,12 +137,12 @@ export class ScholarTracker extends BaseTracker {
   public override onDeath(targetId: string) {
     if (!this.playerIds.has(targetId)) return;
     let changed = false;
-    if (this.stacks[targetId] !== 0) {
-      this.stacks[targetId] = 0;
+    if (this.stacks.get(targetId) !== 0) {
+      this.stacks.set(targetId, 0);
       changed = true;
     }
-    if (this.recitation[targetId]) {
-      delete this.recitation[targetId];
+    if (this.recitation.get(targetId)) {
+      this.recitation.delete(targetId);
       changed = true;
     }
     if (changed) this.stateVersion++;
@@ -203,9 +192,9 @@ export class ScholarTracker extends BaseTracker {
   }
 
   private consumeStack(characterId: string) {
-    const current = this.stacks[characterId] || 0;
+    const current = this.stacks.get(characterId) || 0;
     if (current > 0) {
-      this.stacks[characterId] = current - 1;
+      this.stacks.set(characterId, current - 1);
       this.stateVersion++;
     }
   }

@@ -32,6 +32,7 @@ import SettingsModal from "@/components/keigennRecord2/SettingsModal.vue";
 import KeigennRecord2Table from "@/components/keigennRecord2/Table.vue";
 import { useDev } from "@/composables/useDev";
 import { useIndexedDB } from "@/composables/useIndexedDB";
+import { useKeigennRecordFilters } from "@/composables/useKeigennRecordFilters";
 import { useLang } from "@/composables/useLang";
 import { trimColumnarData } from "@/modules/keigennColumnar";
 import { KeigennLogEngine } from "@/modules/keigennLogEngine";
@@ -74,8 +75,6 @@ watch(
 const isPush = computed(() => userOptions.order === "push");
 
 const minimize = ref(userOptions.minimize);
-const onlyDeath = ref(false);
-const showHeals = ref(false);
 const settingsOpen = ref(false);
 
 const browserFileInputRef = ref<HTMLInputElement | null>(null);
@@ -179,7 +178,7 @@ const STORAGE_KEY = "keigenn-record-2";
 const STOP_COMBAT_SAVE_DELAY = 500;
 
 let isNewVersion = false;
-const tableRef = ref<any>(null);
+const tableRef = ref<InstanceType<typeof KeigennRecord2Table> | null>(null);
 const activeEncounterVersion = ref(0);
 let liveFlushRafId: number | null = null;
 let pendingLiveScroll = false;
@@ -216,6 +215,17 @@ const activeEncounterIndex = computed(() =>
 const selectedEncounterVersion = computed(() =>
   select.value === activeEncounterIndex.value ? activeEncounterVersion.value : 0,
 );
+const {
+  view,
+  onlyDeath,
+  showHeals,
+  actionFilter,
+  targetFilter,
+  hasAnyFilter,
+  clearTemporaryFilters,
+  clearAllFilters,
+  emptyAction,
+} = useKeigennRecordFilters(selectedColumnar, selectedEncounterVersion, actionKey);
 
 const db = useIndexedDB<Encounter>(STORAGE_KEY, { hasMetadataStore: true });
 
@@ -707,49 +717,6 @@ const hasAnyEncounterData = computed(() =>
 );
 const canImportLog = computed(() => store.isBrowser || dev.value);
 
-const onlyHiddenDots = computed(() => {
-  void selectedEncounterVersion.value;
-  const d = selectedColumnar.value;
-  if (userOptions.parseDoT || !d?.nonHealCount) return false;
-  if (d.dotCount !== undefined) return d.dotCount === d.nonHealCount;
-  // 旧场次没有 dotCount，使用已去重的技能名判断。
-  return d.nonHealActionStrIdxs.length === 1 && d.strings[d.nonHealActionStrIdxs[0]!] === "DoT";
-});
-
-const onlyHiddenHeals = computed(() => {
-  void selectedEncounterVersion.value;
-  const d = selectedColumnar.value;
-  if (showHeals.value || store.debugShowHeals || !d) return false;
-  return d.count > 0 && d.nonHealCount === 0;
-});
-
-const hasAnyFilter = computed(() => {
-  return Boolean(
-    onlyDeath.value || !userOptions.parseAA || showHeals.value || tableRef.value?.hasColumnFilters,
-  );
-});
-
-function clearTemporaryFilters() {
-  onlyDeath.value = false;
-  showHeals.value = false;
-  tableRef.value?.clearFilters?.();
-}
-
-function clearAllFilters() {
-  clearTemporaryFilters();
-  userOptions.parseAA = true;
-}
-
-function handleEmptyAction() {
-  if (hasAnyFilter.value) {
-    clearAllFilters();
-  } else if (onlyHiddenDots.value) {
-    userOptions.parseDoT = true;
-  } else if (onlyHiddenHeals.value) {
-    showHeals.value = true;
-  }
-}
-
 async function clearAllEncounters() {
   clearTemporaryFilters();
   clearScheduledStopCombatPersistence();
@@ -1111,29 +1078,23 @@ function handleWrapperContextmenu(e: MouseEvent) {
         <main v-show="!minimize" style="height: 100%">
           <KeigennRecord2Table
             ref="tableRef"
+            v-model:action-filter="actionFilter"
+            v-model:target-filter="targetFilter"
             :columnar="selectedColumnar"
             :skill-history="selectedSkillHistory"
-            :version="selectedEncounterVersion"
+            :view="view"
             :action-key="actionKey"
-            :only-death="onlyDeath"
-            :show-heals="showHeals"
           >
             <template v-if="store.isBrowser" #empty>
               <div class="browser-empty-guide">
                 <p class="empty-tip">{{ $t("keigennRecord.landing.emptyFiltered") }}</p>
                 <button
-                  v-if="hasAnyFilter || onlyHiddenDots || onlyHiddenHeals"
+                  v-if="emptyAction"
                   type="button"
                   class="toolbar-btn toolbar-btn-reset"
-                  @click="handleEmptyAction"
+                  @click="emptyAction.run"
                 >
-                  {{
-                    hasAnyFilter
-                      ? $t("keigennRecord.toolbar.clearFilters")
-                      : onlyHiddenDots
-                        ? $t("keigennRecord.settings.parseDoT")
-                        : $t("keigennRecord.toolbar.showHeals")
-                  }}
+                  {{ $t(emptyAction.label) }}
                 </button>
               </div>
             </template>

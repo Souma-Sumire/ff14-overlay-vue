@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MessageHandler } from "element-plus";
+import type { KeigennFilterView } from "@/composables/useKeigennRecordFilters";
 import type {
   ColumnarEncounterData,
   DeathRecapRow,
@@ -25,9 +26,6 @@ import { useLang } from "@/composables/useLang";
 import {
   collectDeathRecapRowIndices,
   findLastRowIndexBeforeDeath,
-  isAutoAttackName,
-  ROW_FLAG_AA,
-  ROW_FLAG_DOT,
   ROW_FLAG_PVP,
   unpackRowFlags,
 } from "@/modules/keigennColumnar";
@@ -48,21 +46,14 @@ import DeathRecapView from "./DeathRecapView.vue";
 import FilterHeader from "./FilterHeader.vue";
 import SkillCooldownView from "./SkillCooldownView.vue";
 
-const props = withDefaults(
-  defineProps<{
-    columnar?: ColumnarEncounterData;
-    skillHistory?: EncounterSkillHistory;
-    version?: number;
-    actionKey: "action" | "actionCN";
-    onlyDeath?: boolean;
-    showHeals?: boolean;
-  }>(),
-  {
-    version: 0,
-    onlyDeath: false,
-    showHeals: false,
-  },
-);
+const props = defineProps<{
+  columnar?: ColumnarEncounterData;
+  skillHistory?: EncounterSkillHistory;
+  view: KeigennFilterView;
+  actionKey: "action" | "actionCN";
+}>();
+const actionFilter = defineModel<string>("actionFilter", { required: true });
+const targetFilter = defineModel<string>("targetFilter", { required: true });
 
 const ACTION_WIDTH_STORAGE_KEY = "keigenn-record-2-action-width";
 const DEFAULT_NARROW_ACTION_WIDTH = 76;
@@ -71,7 +62,6 @@ const HEADER_HEIGHT = 24;
 const OVERSCAN = 4;
 const SCROLL_END_DELAY = 120;
 const NARROW_MIN_KEIGENNS_WIDTH = 54;
-const EMPTY_INT32 = new Int32Array(0);
 
 interface VisibleSlot {
   slotKey: number;
@@ -151,11 +141,6 @@ const colWidths = computed(() => {
   };
 });
 
-const actionFilter = ref("");
-const targetFilter = ref("");
-
-const hasColumnFilters = computed(() => Boolean(actionFilter.value || targetFilter.value));
-
 const contextMenuVisible = ref(false);
 const contextMenuX = ref(0);
 const contextMenuY = ref(0);
@@ -197,135 +182,10 @@ const onlyThisPlayerText = computed(() => t("keigennRecord.onlyThisPlayer"));
 const restoreAllText = computed(() => t("keigennRecord.restoreAll"));
 const deathRecapText = computed(() => t("keigennRecord.deathRecap"));
 
-let cachedFilterDataRef: ColumnarEncounterData | undefined;
-let cachedFilterKey = "";
-let cachedFilterSrcScanned = 0;
-let cachedFilterBuf: Int32Array = EMPTY_INT32;
-let cachedFilterLen = 0;
-
-function resetFilterCache() {
-  cachedFilterDataRef = undefined;
-  cachedFilterKey = "";
-  cachedFilterSrcScanned = 0;
-  cachedFilterBuf = EMPTY_INT32;
-  cachedFilterLen = 0;
-}
-
-const filteredView = computed<{ indices: Int32Array | null; count: number }>(() => {
-  // 订阅实时追加版本号，使列式 TypedArray 原地追加时自动刷新视图
-  void props.version;
-  const d = props.columnar;
-  if (!d || d.count === 0) {
-    resetFilterCache();
-    return { indices: EMPTY_INT32, count: 0 };
-  }
-
-  const allowHeals = store.debugShowHeals || props.showHeals;
-  const onlyDeath = props.onlyDeath;
-  const showAA = store.userOptions.parseAA;
-  const showDoT = store.userOptions.parseDoT;
-  const allLabel = allFilterStr.value;
-  const actFilter = actionFilter.value && actionFilter.value !== allLabel ? actionFilter.value : "";
-  const tgtFilter = targetFilter.value && targetFilter.value !== allLabel ? targetFilter.value : "";
-
-  // O(1) 快速路径：无过滤条件（或当前场次无 DoT）时直接复用预建索引数组，零循环零分配
-  if (onlyDeath && !actFilter && !tgtFilter) {
-    return { indices: d.deathIndices, count: d.deathCount };
-  }
-  const hasDot = d.dotCount === undefined ? true : d.dotCount > 0;
-  if (!onlyDeath && showAA && (showDoT || !hasDot) && !actFilter && !tgtFilter) {
-    return allowHeals
-      ? { indices: null, count: d.count }
-      : { indices: d.nonHealIndices, count: d.nonHealCount };
-  }
-
-  const srcIndices = onlyDeath ? d.deathIndices : !allowHeals ? d.nonHealIndices : null;
-  const srcCount = onlyDeath ? d.deathCount : !allowHeals ? d.nonHealCount : d.count;
-  if (srcCount === 0) return { indices: EMPTY_INT32, count: 0 };
-
-  const filterKey = `${allowHeals ? 1 : 0}|${onlyDeath ? 1 : 0}|${showAA ? 1 : 0}|${showDoT ? 1 : 0}|${props.actionKey}|${actFilter}|${tgtFilter}`;
-  const isIncremental =
-    d === cachedFilterDataRef &&
-    filterKey === cachedFilterKey &&
-    srcCount >= cachedFilterSrcScanned;
-  if (isIncremental && srcCount === cachedFilterSrcScanned) {
-    return { indices: cachedFilterBuf, count: cachedFilterLen };
-  }
-
-  let matchActStrIdx = -1;
-  if (actFilter) {
-    matchActStrIdx = d.strings.indexOf(actFilter);
-    if (matchActStrIdx === -1) return { indices: EMPTY_INT32, count: 0 };
-  }
-
-  let singleActorIdx = -1;
-  let multiActorSet: Set<number> | null = null;
-  if (tgtFilter) {
-    for (let i = 0; i < d.actors.length; i++) {
-      if (d.actors[i]!.id === tgtFilter) {
-        if (singleActorIdx === -1) {
-          singleActorIdx = i;
-        } else {
-          if (!multiActorSet) multiActorSet = new Set([singleActorIdx]);
-          multiActorSet.add(i);
-        }
-      }
-    }
-    if (singleActorIdx === -1) return { indices: EMPTY_INT32, count: 0 };
-  }
-
-  let startPos = 0;
-  let out = cachedFilterBuf;
-  let outLen = 0;
-  if (isIncremental) {
-    startPos = cachedFilterSrcScanned;
-    outLen = cachedFilterLen;
-  } else {
-    cachedFilterDataRef = d;
-    cachedFilterKey = filterKey;
-    out = out.length >= srcCount ? out : new Int32Array(Math.max(256, srcCount));
-  }
-
-  const metaPacked = d.metaPacked;
-  const actionCol = props.actionKey === "action" ? d.actionStrIdxs : d.actionCNStrIdxs;
-  const actorIdxs = d.actorIdxs;
-
-  for (let i = startPos; i < srcCount; i++) {
-    const rowIdx = srcIndices ? srcIndices[i]! : i;
-    const flags = unpackRowFlags(metaPacked[rowIdx]!);
-    // 旧场次可能把名称含“攻击”的普通技能标成平 A。
-    if (!showAA && (flags & ROW_FLAG_AA) !== 0) {
-      if (
-        isAutoAttackName(d.strings[d.actionStrIdxs[rowIdx]!]!) ||
-        isAutoAttackName(d.strings[d.actionCNStrIdxs[rowIdx]!]!)
-      )
-        continue;
-    }
-    if (!showDoT && (flags & ROW_FLAG_DOT) !== 0) continue;
-    if (matchActStrIdx !== -1 && actionCol[rowIdx] !== matchActStrIdx) continue;
-    if (singleActorIdx !== -1) {
-      const aIdx = actorIdxs[rowIdx]!;
-      if (multiActorSet ? !multiActorSet.has(aIdx) : aIdx !== singleActorIdx) continue;
-    }
-    if (outLen >= out.length) {
-      const next = new Int32Array(Math.max(256, out.length * 2));
-      next.set(out);
-      out = next;
-    }
-    out[outLen++] = rowIdx;
-  }
-
-  cachedFilterBuf = out;
-  cachedFilterLen = outLen;
-  cachedFilterSrcScanned = srcCount;
-
-  return { indices: out, count: outLen };
-});
-
-const totalRowCount = computed(() => filteredView.value.count);
+const totalRowCount = computed(() => props.view.count);
 
 const isPvpTable = computed(() => {
-  void props.version;
+  void props.view;
   const d = props.columnar;
   if (!d || d.count === 0) return false;
   return (unpackRowFlags(d.metaPacked[0]!) & ROW_FLAG_PVP) !== 0;
@@ -356,7 +216,7 @@ function syncScrollRange(scrollTop?: number) {
 
 const visibleSlots = computed<VisibleSlot[]>(() => {
   const d = props.columnar;
-  const view = filteredView.value;
+  const view = props.view;
   if (!d || view.count === 0 || renderEnd.value < renderStart.value) return [];
   const pSize = poolSize.value;
   const start = Math.max(0, Math.min(renderStart.value, view.count - 1));
@@ -408,16 +268,11 @@ watch(
 
 watch(
   () => props.columnar,
-  (col) => {
-    resetFilterCache();
+  () => {
     closePopover();
     hoveredRow.value = null;
     tooltipMode.value = null;
     hoveredStatusIndex.value = -1;
-    if (!col || col.count === 0) {
-      actionFilter.value = "";
-      targetFilter.value = "";
-    }
     if (scrollBodyRef.value) {
       scrollBodyRef.value.scrollTop = 0;
     }
@@ -899,38 +754,26 @@ function handleResizeStop() {
 
 let lastActCacheKey = "";
 let cachedActionOptions: { label: string; value: string }[] = [];
-let lastActDataRef: ColumnarEncounterData | undefined;
+let lastActIndices: number[] | undefined;
 
 const actionOptions = computed(() => {
-  void props.version;
+  const idxList = props.view.actionIndices;
   const d = props.columnar;
   const allLabel = allFilterStr.value;
   if (!d || d.count === 0) {
-    lastActDataRef = undefined;
+    lastActIndices = undefined;
     lastActCacheKey = "";
     return [{ label: allLabel, value: "" }];
   }
-  const allowHeals = store.debugShowHeals || props.showHeals;
-  const showAA = store.userOptions.parseAA;
-  const showDoT = store.userOptions.parseDoT;
-  const idxList = allowHeals
-    ? props.actionKey === "action"
-      ? d.allActionStrIdxs
-      : d.allActionCNStrIdxs
-    : props.actionKey === "action"
-      ? d.nonHealActionStrIdxs
-      : d.nonHealActionCNStrIdxs;
-  const key = `${allowHeals ? 1 : 0}|${showAA ? 1 : 0}|${showDoT ? 1 : 0}|${props.actionKey}|${idxList.length}|${locale.value}`;
-  if (d === lastActDataRef && key === lastActCacheKey) {
+  const key = `${idxList.length}|${allLabel}`;
+  if (idxList === lastActIndices && key === lastActCacheKey) {
     return cachedActionOptions;
   }
-  lastActDataRef = d;
+  lastActIndices = idxList;
   lastActCacheKey = key;
   const next: { label: string; value: string }[] = [{ label: allLabel, value: "" }];
   for (let i = 0; i < idxList.length; i++) {
     const act = d.strings[idxList[i]!] ?? "";
-    if (!showDoT && act === "DoT") continue;
-    if (!showAA && isAutoAttackName(act)) continue;
     next.push({ label: act, value: act });
   }
   cachedActionOptions = next;
@@ -939,26 +782,24 @@ const actionOptions = computed(() => {
 
 let lastTgtCacheKey = "";
 let cachedTargetOptions: { label: string; fullLabel?: string; value: string; job: number }[] = [];
-let lastTgtDataRef: ColumnarEncounterData | undefined;
+let lastTgtIndices: number[] | undefined;
 
 const targetOptions = computed(() => {
-  void props.version;
+  const actorIdxList = props.view.actorIndices;
   const d = props.columnar;
   const allLabel = allFilterStr.value;
   if (!d || d.count === 0) {
-    lastTgtDataRef = undefined;
+    lastTgtIndices = undefined;
     lastTgtCacheKey = "";
     return [{ label: allLabel, value: "", job: -1 }];
   }
-  const allowHeals = store.debugShowHeals || props.showHeals;
-  const actorIdxList = allowHeals ? d.allActorIdxs : d.nonHealActorIdxs;
   const anonymous = store.userOptions.anonymous;
   const curLocale = locale.value;
-  const key = `${allowHeals ? 1 : 0}|${actorIdxList.length}|${anonymous ? 1 : 0}|${curLocale}`;
-  if (d === lastTgtDataRef && key === lastTgtCacheKey) {
+  const key = `${actorIdxList.length}|${anonymous ? 1 : 0}|${curLocale}`;
+  if (actorIdxList === lastTgtIndices && key === lastTgtCacheKey) {
     return cachedTargetOptions;
   }
-  lastTgtDataRef = d;
+  lastTgtIndices = actorIdxList;
   lastTgtCacheKey = key;
 
   const byId = new Map<string, { id: string; name: string; jobEnum: number; job: string }>();
@@ -1020,11 +861,6 @@ function filterByTarget() {
     targetFilter.value = targetFilter.value === val ? "" : val;
     contextMenuVisible.value = false;
   }
-}
-
-function clearFilters() {
-  actionFilter.value = "";
-  targetFilter.value = "";
 }
 
 function handleJobImgError(e: Event) {
@@ -1221,11 +1057,7 @@ const hoveredSkills = computed(() => {
   return resolveRowKeySkills(row, props.skillHistory, locale.value);
 });
 
-defineExpose({
-  scrollToBottom,
-  clearFilters,
-  hasColumnFilters,
-});
+defineExpose({ scrollToBottom });
 </script>
 
 <template>
@@ -1263,7 +1095,7 @@ defineExpose({
                 :options="actionOptions"
                 :placeholder="t('keigennRecord.action')"
                 :width="isWide ? '6em' : '4.5em'"
-                @update="(v: string) => (actionFilter = v === allFilterStr ? '' : v)"
+                @update="(v: string) => (actionFilter = v)"
               />
               <div
                 class="resize-handle"
@@ -1278,7 +1110,7 @@ defineExpose({
               :options="targetOptions"
               :placeholder="t('keigennRecord.target')"
               :width="isWide ? '4.4em' : '3.4em'"
-              @update="(v: string) => (targetFilter = v === allFilterStr ? '' : v)"
+              @update="(v: string) => (targetFilter = v)"
             />
           </div>
           <div class="keigenn-header-cell col-amount is-align-right" role="columnheader">

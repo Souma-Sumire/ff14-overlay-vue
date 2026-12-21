@@ -287,7 +287,8 @@ export class KeigennLogEngine {
   private rsvData: Record<number, string> = {};
   private zoneName = "";
   private isPvP = false;
-  private combatTimeStamp = 0;
+  // 脱战后仍保留最近一场供读取，只有进行中的场次接收战斗记录。
+  private activeCombat: ActiveEncounterState | undefined;
 
   // 队伍与职业缓存
   private partyIdNumSet = new Set<number>();
@@ -365,7 +366,7 @@ export class KeigennLogEngine {
   }
 
   public resetAll() {
-    this.combatTimeStamp = 0;
+    this.activeCombat = undefined;
     this.povId = "";
     this.povIdNum = -1;
     this.partyLogList = [];
@@ -446,7 +447,7 @@ export class KeigennLogEngine {
   }
 
   public syncCombatDataFromOverlay(zone: string | undefined, durationStr: string) {
-    if (this.combatTimeStamp > 0) return null;
+    if (this.activeCombat) return null;
     if (zone) this.zoneName = zone;
 
     const parts = durationStr.split(":").map(Number);
@@ -482,7 +483,7 @@ export class KeigennLogEngine {
     active.key = key;
     active.builder.data.combatStartMs = startTime;
     active.builder.data.povId = this.povId;
-    this.combatTimeStamp = startTime;
+    this.activeCombat = active;
     if (created) this.onEncounterCreated?.(active);
     return active;
   }
@@ -492,7 +493,7 @@ export class KeigennLogEngine {
     if (!active || active.key === "init") {
       const now = Date.now();
       active = this.createEmptyActiveEncounter("test", now);
-      active.builder.data.combatStartMs = this.combatTimeStamp || now;
+      active.builder.data.combatStartMs = this.activeCombat?.timestamp ?? now;
       active.builder.data.povId = "test-id";
       this.encounters.unshift(active);
       this.onEncounterCreated?.(active);
@@ -511,26 +512,21 @@ export class KeigennLogEngine {
       0,
       0,
     );
-    b.appendRow(
+    this.appendEncounterRow(
+      "test",
       Date.now(),
-      12345,
-      50000,
-      100000,
       -1,
-      0.1,
       actorIdx,
       actionIdx,
       actionCNIdx,
-      sourceIdx,
-      idIdx,
       meta,
-      0,
-      0,
-      -1,
-      0,
-      -1,
+      sourceIdx,
+      12345,
+      50000,
+      100000,
+      idIdx,
+      0.1,
     );
-    this.onRowAppended?.(active);
     return active;
   }
 
@@ -710,7 +706,7 @@ export class KeigennLogEngine {
         hist[hist.length - 1] = hist[hist.length - 1]! - reduceMs;
       }
     }
-    this.encounters[0]?.skillHistory.cooldownEvents.push([ownerId, skillId, reduceMs, 1]);
+    this.activeCombat?.skillHistory.cooldownEvents.push([ownerId, skillId, reduceMs, 1]);
   };
 
   private invalidateJobCache() {
@@ -879,16 +875,65 @@ export class KeigennLogEngine {
     }
   }
 
+  // 直接传递列值，批量导入时无需为每条记录构造中间对象。
+  private appendEncounterRow(
+    kind: "ability" | "tick" | "death" | "test",
+    timestamp: number,
+    targetIdNum: number,
+    actorIdx: number,
+    actionIdx: number,
+    actionCNIdx: number,
+    metaPacked: number,
+    sourceStrIdx: number,
+    amount = 0,
+    currentHp = 0,
+    maxHp = 0,
+    idStrIdx = 0,
+    reduction = 0,
+    kOffset = 0,
+    kCount = 0,
+    seqNum = -1,
+  ) {
+    const enc = kind === "test" ? this.encounters[0] : this.activeCombat;
+    if (!enc) return;
+    const withSkills = kind === "ability" || kind === "death";
+    if (withSkills) this.syncRowSkillCtx(enc);
+    const syncedHp =
+      kind === "ability" || kind === "tick" ? (this.latestHpByIdNum.get(targetIdNum) ?? -1) : -1;
+    const rowIdx = enc.builder.appendRow(
+      timestamp,
+      amount,
+      currentHp,
+      maxHp,
+      syncedHp,
+      reduction,
+      actorIdx,
+      actionIdx,
+      actionCNIdx,
+      sourceStrIdx,
+      idStrIdx,
+      metaPacked,
+      kOffset,
+      kCount,
+      withSkills ? this.currentRosterIdx : -1,
+      withSkills ? enc.skillHistory.cooldownEvents.length : 0,
+      withSkills ? enc.skillHistory.resourceSnapshots.length - 1 : -1,
+    );
+    if (seqNum >= 0) this.putPendingSeqRow(seqNum, targetIdNum, { enc, rowIdx });
+    if (kind !== "test") this.advanceDuration(enc, timestamp);
+    this.onRowAppended?.(enc);
+  }
+
   private advanceDuration(enc: ActiveEncounterState, timestamp: number) {
     const elapsed = timestamp - enc.timestamp;
     if (Number.isFinite(elapsed) && elapsed > enc.durationMs) enc.durationMs = elapsed;
   }
 
   private stopCombat(timestamp: number) {
-    if (this.combatTimeStamp === 0) return;
-    const active = this.encounters[0]!;
+    const active = this.activeCombat;
+    if (!active) return;
     this.advanceDuration(active, timestamp);
-    this.combatTimeStamp = 0;
+    this.activeCombat = undefined;
     this.statusFriendly.clear();
     this.statusEnemy.clear();
     this.shieldByIdNum.clear();
@@ -948,9 +993,7 @@ export class KeigennLogEngine {
             this.clearPendingSeqRows();
             this.statusFriendly.clear();
             this.statusEnemy.clear();
-            if (this.combatTimeStamp > 0) {
-              this.encounters[0]?.skillHistory.cooldownEvents.push(["", 0, 0, 2]);
-            }
+            this.activeCombat?.skillHistory.cooldownEvents.push(["", 0, 0, 2]);
           }
         }
       }
@@ -1000,7 +1043,7 @@ export class KeigennLogEngine {
       if (targetIdNum < 0) return;
       const shield = parseDecRange(text, fStart[9]!, fEnd[9]!);
       if (shield >= 0) this.shieldByIdNum.set(targetIdNum, shield);
-      if (this.combatTimeStamp !== 0) {
+      if (this.activeCombat) {
         const hp = parseDecRange(text, fStart[5]!, fEnd[5]!);
         if (hp >= 0) this.latestHpByIdNum.set(targetIdNum, hp);
       }
@@ -1011,7 +1054,7 @@ export class KeigennLogEngine {
     if (typeCode === 39) {
       const hasHpTracker = this.resourceManager.hasHpTrackers();
       const hasPending = this.resourceManager.hasPendingTimeCheck();
-      if (this.combatTimeStamp === 0 && !hasHpTracker && !hasPending) return;
+      if (!this.activeCombat && !hasHpTracker && !hasPending) return;
       const n = scanLineFields(text, lineStart, lineEnd, 6);
       if (hasPending && n > 1) {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
@@ -1027,7 +1070,7 @@ export class KeigennLogEngine {
           if (mp >= 0) this.resourceManager.handleMpUpdate(targetIdStr, mp);
         }
       }
-      if (this.combatTimeStamp !== 0) {
+      if (this.activeCombat) {
         const hp = parseDecRange(text, fStart[4]!, fEnd[4]!);
         if (hp >= 0) this.latestHpByIdNum.set(targetIdNum, hp);
       }
@@ -1159,7 +1202,8 @@ export class KeigennLogEngine {
     // 21 / 22 Ability / NetworkAOEAbility
     if (typeCode === 21 || typeCode === 22) {
       const hasAnyTracker = this.resourceManager.hasActiveTrackers();
-      if (this.combatTimeStamp === 0 && !hasAnyTracker) return;
+      const enc = this.activeCombat;
+      if (!enc && !hasAnyTracker) return;
 
       // 先仅扫描前 6 列即可判断是否丢弃或做非暗黑骑士的 Boss 攻击快路径
       let fullCount = scanLineFields(text, lineStart, lineEnd, 6);
@@ -1198,7 +1242,7 @@ export class KeigennLogEngine {
         this.resourceManager.handleAbility(sourceIdStr, abilityIdDec, timestamp, currentMp);
       }
 
-      if (this.combatTimeStamp === 0) return;
+      if (!enc) return;
 
       // 冷却记录
       if (isTrackedSkill) {
@@ -1223,7 +1267,7 @@ export class KeigennLogEngine {
           if (hist.length > 3) hist.shift();
           const ownerId =
             this.partyIdStrByNum.get(sourceIdNum) ?? sourceIdNum.toString(16).toUpperCase();
-          this.encounters[0]?.skillHistory.cooldownEvents.push([ownerId, groupId, timestamp, 0]);
+          enc.skillHistory.cooldownEvents.push([ownerId, groupId, timestamp, 0]);
         }
       }
 
@@ -1267,7 +1311,6 @@ export class KeigennLogEngine {
         fullCount = scanLineFieldsFrom(text, fullCount, lineEnd, 46);
       }
 
-      const enc = this.encounters[0]!;
       const builder = enc.builder;
 
       // 技能名称查表（同 abilityIdDec 零切片复用）
@@ -1442,38 +1485,28 @@ export class KeigennLogEngine {
         targetCount,
       );
 
-      this.syncRowSkillCtx(enc);
-      const syncedHp = this.latestHpByIdNum.get(targetIdNum) ?? -1;
-
-      const rowIdx = builder.appendRow(
+      const seqNum =
+        fullCount > 44 && fEnd[44]! > fStart[44]!
+          ? parseHexRange(text, fStart[44]!, fEnd[44]!)
+          : -1;
+      this.appendEncounterRow(
+        "ability",
         timestamp,
-        amount,
-        currentHp,
-        maxHp,
-        syncedHp,
-        reduction,
+        targetIdNum,
         actorIdx,
         abMeta.actionIdx,
         abMeta.actionCNIdx,
-        sourceStrIdx,
-        idStrIdx,
         metaPacked,
+        sourceStrIdx,
+        amount,
+        currentHp,
+        maxHp,
+        idStrIdx,
+        reduction,
         kOffset,
         kCount,
-        this.currentRosterIdx,
-        enc.skillHistory.cooldownEvents.length,
-        enc.skillHistory.resourceSnapshots.length - 1,
+        seqNum,
       );
-
-      if (fullCount > 44 && fEnd[44]! > fStart[44]!) {
-        const seqNum = parseHexRange(text, fStart[44]!, fEnd[44]!);
-        if (seqNum >= 0) {
-          this.putPendingSeqRow(seqNum, targetIdNum, { enc, rowIdx });
-        }
-      }
-
-      this.advanceDuration(enc, timestamp);
-      this.onRowAppended?.(enc);
       return;
     }
 
@@ -1484,7 +1517,8 @@ export class KeigennLogEngine {
         const ts = this.parseTimestampRange(text, fStart[1]!, fEnd[1]!);
         if (ts > 0) this.resourceManager.tick(ts, this.handleCooldownReduce);
       }
-      if (this.combatTimeStamp === 0 || n <= 8 || text.charCodeAt(fStart[2]!) !== 49) return;
+      const enc = this.activeCombat;
+      if (!enc || n <= 8 || text.charCodeAt(fStart[2]!) !== 49) return;
       const targetIdNum = parseHexRange(text, fStart[2]!, fEnd[2]!);
       if (!this.partyIdNumSet.has(targetIdNum)) return;
 
@@ -1504,7 +1538,6 @@ export class KeigennLogEngine {
       const currentHp = Math.max(0, parseDecRange(text, fStart[7]!, fEnd[7]!));
       const maxHp = Math.max(0, parseDecRange(text, fStart[8]!, fEnd[8]!));
 
-      const enc = this.encounters[0]!;
       const builder = enc.builder;
       const actionIdx = builder.internString(isMicrocosmos ? "Microcosmos" : isHoT ? "HoT" : "DoT");
       const actionCNIdx = isMicrocosmos ? builder.internString("小宇宙") : actionIdx;
@@ -1518,29 +1551,19 @@ export class KeigennLogEngine {
         0,
         0,
       );
-      const syncedHp = this.latestHpByIdNum.get(targetIdNum) ?? -1;
-
-      builder.appendRow(
+      this.appendEncounterRow(
+        "tick",
         timestamp,
-        amount,
-        currentHp,
-        maxHp,
-        syncedHp,
-        0,
+        targetIdNum,
         actorIdx,
         actionIdx,
         actionCNIdx,
-        0,
-        0,
         metaPacked,
         0,
-        0,
-        -1,
-        0,
-        -1,
+        amount,
+        currentHp,
+        maxHp,
       );
-      this.advanceDuration(enc, timestamp);
-      this.onRowAppended?.(enc);
       return;
     }
 
@@ -1559,11 +1582,11 @@ export class KeigennLogEngine {
       }
       this.shieldByIdNum.delete(targetIdNum);
 
-      if (this.combatTimeStamp === 0 || !this.partyIdNumSet.has(targetIdNum)) return;
+      const enc = this.activeCombat;
+      if (!enc || !this.partyIdNumSet.has(targetIdNum)) return;
 
       const srcIdNum = parseHexRange(text, fStart[4]!, fEnd[4]!);
       const isTerrain = srcIdNum === 0xe0000000;
-      const enc = this.encounters[0]!;
       const builder = enc.builder;
       const sourceStrIdx = isTerrain
         ? builder.internString("地形杀")
@@ -1580,29 +1603,16 @@ export class KeigennLogEngine {
         0,
       );
 
-      this.syncRowSkillCtx(enc);
-
-      builder.appendRow(
+      this.appendEncounterRow(
+        "death",
         timestamp,
-        0,
-        0,
-        0,
-        -1,
-        0,
+        targetIdNum,
         actorIdx,
         actionIdx,
         actionCNIdx,
-        sourceStrIdx,
-        0,
         metaPacked,
-        0,
-        0,
-        this.currentRosterIdx,
-        enc.skillHistory.cooldownEvents.length,
-        enc.skillHistory.resourceSnapshots.length - 1,
+        sourceStrIdx,
       );
-      this.advanceDuration(enc, timestamp);
-      this.onRowAppended?.(enc);
       return;
     }
 
@@ -1619,7 +1629,7 @@ export class KeigennLogEngine {
       }
 
       if (inACT || inGame) {
-        if (this.combatTimeStamp > 0) return;
+        if (this.activeCombat) return;
         this.startCombat(text.slice(fStart[1]!, fEnd[1]!), timestamp);
         return;
       }
