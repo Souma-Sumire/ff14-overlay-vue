@@ -587,41 +587,34 @@ const hoveredSkillSubInfo = computed(() => {
 });
 
 function positionPopover(triggerEl: HTMLElement, mode: string) {
-  popoverStyle.value = {
-    ...popoverStyle.value,
-    visibility: "hidden",
-  };
+  popoverStyle.value = { visibility: "hidden" };
 
   nextTick(() => {
     if (!popoverVisible.value || !singletonPopover.value) return;
 
     const rect = triggerEl.getBoundingClientRect();
-    const gap = 4;
+    const gap = mode === "death-recap" ? 0 : 4;
     const margin = 4;
     const popoverRect = singletonPopover.value.getBoundingClientRect();
     const w = popoverRect.width;
     const h = popoverRect.height;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const placeVertical = mode === "death-recap" && rect.left < vw * 0.45;
+    const placeVertical =
+      mode === "death-recap" && (rect.left < vw * 0.45 || rect.left - w < margin);
 
-    let left = 0;
-    let top = rect.top;
+    const style: Record<string, string> = { visibility: "visible" };
 
     if (placeVertical) {
-      left = rect.left;
-      left = Math.max(margin, Math.min(left, Math.max(margin, vw - w - margin)));
-      const belowTop = rect.bottom + gap;
-      const aboveTop = rect.top - gap - h;
-      if (belowTop + h <= vh - margin) {
-        top = belowTop;
-      } else if (aboveTop >= margin) {
-        top = aboveTop;
-      } else {
-        top = Math.max(margin, Math.min(belowTop, vh - h - margin));
-      }
+      // 窄窗内让回放贴着按钮展开，空间不足时在浮层内滚动，避免遮住触发区。
+      const below = vh - rect.bottom - margin;
+      const above = rect.top - margin;
+      const useBelow = h <= below || below >= above;
+      style.right = `${Math.max(margin, vw - rect.left - w)}px`;
+      style.top = `${useBelow ? rect.bottom : Math.max(margin, rect.top - h)}px`;
+      style["--popover-max-height"] = `${useBelow ? below : above}px`;
     } else {
-      left = mode === "amount" ? rect.right + gap : rect.left - gap - w;
+      let left = mode === "amount" ? rect.right + gap : rect.left - gap - w;
       if (mode === "amount" && left + w > vw - margin) {
         const flippedLeft = rect.left - gap - w;
         if (flippedLeft >= margin) {
@@ -633,19 +626,11 @@ function positionPopover(triggerEl: HTMLElement, mode: string) {
           left = flippedRight;
         }
       }
-      left = Math.max(margin, Math.min(left, Math.max(margin, vw - w - margin)));
-
-      if (top + h > vh - margin) {
-        top = vh - h - margin;
-      }
-      top = Math.max(margin, top);
+      style.left = `${Math.max(margin, Math.min(left, vw - w - margin))}px`;
+      style.top = `${Math.max(margin, Math.min(rect.top, vh - h - margin))}px`;
     }
 
-    popoverStyle.value = {
-      top: `${top}px`,
-      left: `${left}px`,
-      visibility: "visible",
-    };
+    popoverStyle.value = style;
   });
 }
 
@@ -744,13 +729,15 @@ function handleTableMouseEnter() {
   isPointerInsideTable = true;
 }
 
-function handleTableMouseLeave() {
+function handleTableMouseLeave(e: MouseEvent) {
   isPointerInsideTable = false;
   pendingMoveTarget = null;
   if (moveRafId) {
     cancelAnimationFrame(moveRafId);
     moveRafId = 0;
   }
+  // 浮层通过 Teleport 挂在表格外，移入浮层时仍属于同一次悬停。
+  if (e.relatedTarget instanceof Node && singletonPopover.value?.contains(e.relatedTarget)) return;
   if (!isPopoverPinned.value && popoverVisible.value) {
     closePopover();
   }
@@ -2542,7 +2529,7 @@ defineExpose({ scrollToBottom });
   }
 
   .keigenn-popover-scale {
-    display: inline-block;
+    display: block;
     zoom: var(--popover-scale, 1);
     transform-origin: top left;
     padding: 6px 8px;
@@ -2555,7 +2542,7 @@ defineExpose({ scrollToBottom });
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
     max-width: 100%;
-    max-height: calc((100vh - 12px) / var(--popover-scale, 1));
+    max-height: calc(var(--popover-max-height, calc(100vh - 12px)) / var(--popover-scale, 1));
     overflow-y: auto;
     box-sizing: border-box;
   }
